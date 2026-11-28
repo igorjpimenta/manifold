@@ -17,9 +17,9 @@ callbacks, no receiver sessions.
 ## Session conventions
 
 Core does not mint sessions: the harness owns the format. An agent node
-may pin `entry.session` (static) or `entry.sessionBuilder(state, flowId)`
+may pin `entry.session` (static) or `entry.sessionBuilder(state, runId)`
 (derived); when it declares neither, the adapter's
-`sessions.newNodeSessionId({agentId, flowId, nodeId})` supplies one, and
+`sessions.newNodeSessionId({agentId, runId, nodeId})` supplies one, and
 `dispatchAgentEntry` passes whichever it got through verbatim. A dispatch
 with no session from either source is refused loudly — the tool result and the
 lineage ledger both key off this value.

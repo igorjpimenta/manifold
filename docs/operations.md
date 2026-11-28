@@ -21,11 +21,11 @@ entry, so there is no per-tool wiring:
 
 | Tool | Input | Purpose |
 | --- | --- | --- |
-| `manifold_start` | `pipelineId`, optional `args` | Start a flow. Returns `flowId`. |
-| `manifold_status` | `flowId` | Read one flow (status, currentStep, waitJson). |
+| `manifold_start` | `pipelineId`, optional `args` | Start a flow. Returns `runId`. |
+| `manifold_status` | `runId` | Read one flow (status, currentNode, waitKind). |
 | `manifold_runs` | optional filters | List flows. |
-| `manifold_approve` | `flowId`, `itemId`, `decision` | Resolve a gate item. |
-| `manifold_cancel` | `flowId`, optional `reason` | Cancel a non-terminal flow. |
+| `manifold_approve` | `runId`, `itemId`, `decision` | Resolve a gate item. |
+| `manifold_cancel` | `runId`, optional `reason` | Cancel a non-terminal flow. |
 
 Agents reach them through a harness that connects MCP (`manifold serve
 --mcp stdio|http`); identity is stamped per call — see
@@ -71,8 +71,8 @@ When the operator wants to drive a pipeline for a specific input the
 pipeline's normal SCAN/ENUMERATE stage wouldn't produce — e.g. "run
 the proposal flow for *this* listing URL" — neither `args` nor the
 `manifold_start` tool fits: the pipeline's discovery stage still
-runs. Instead, insert a `flow_runs` row at `status='running'` +
-`current_step='__start__'` with pre-populated `state_json`. The engine's
+runs. Instead, insert a `runs` row plus a `run_state` row at `status='running'` +
+`current_node='__start__'` with pre-populated `state_json`. The engine's
 *revival service* (a `manifold serve` boot service) catches it and drives
 forward; the pipeline's start-edge typically short-circuits past discovery
 when its readiness condition is already satisfied (e.g.
@@ -82,30 +82,30 @@ when its readiness condition is already satisfied (e.g.
 `LAUNCH_BROWSER` / etc. via a pre-populated state leaves downstream
 CDP-dependent nodes failing with `ECONNREFUSED 127.0.0.1:9222`. Either
 run the infra step manually before seeding, or set the row's
-`current_step` to that infra node (revival starts there).
+`current_node` to that infra node (revival starts there).
 
 ### Inspect why a flow failed
 
 ```bash
 curl -H "Authorization: Bearer $MANIFOLD_BEARER" \
-  http://127.0.0.1:44301/manifold/runs/<flowId>
+  http://127.0.0.1:44301/manifold/runs/<runId>
 ```
 
-Shows status, currentStep and waitJson. Or open the dashboard at
-`#/runs/<flowId>`:
+Shows status, currentNode and waitKind. Or open the dashboard at
+`#/runs/<runId>`:
 
-- `errors` card lists `errorEntries[*]` (top-level, sourced from `flow_node_executions` — not a `stateJson` field)
+- `errors` card lists `errorEntries[*]` (top-level, sourced from `run_failures` — not a `stateJson` field)
 - `transcripts` card shows the full subagent conversation per session
 - `state` tree shows the full `stateJson`
 
 ### Failures feed + operator recovery actions (operator Inbox)
 
-A separate `failures.sqlite` store (sibling of `runtime.sqlite`)
-records one row per distinct branch- or flow-level failure on terminal
-`__end__`. Powers the operator Inbox's Recover/Done buckets and the dashboard
-"Needs Attention" strip. Dedup via `UNIQUE(flow_id, branch_item_id,
-failure_node)`; UPSERT semantics on re-records (see
-`failure-store.js:215-235`).
+Failures live in the `run_failures` table in `runtime.sqlite` — one row per
+thrown failure, for operator triage via the Failures surface and dashboard
+deep links. Powers the operator Inbox's Recover/Done buckets and the dashboard
+"Needs Attention" strip. Each execution records at most one row
+(`UNIQUE(execution_id)` when present); recovery actions are classified at
+read time (see `failure-store.js`).
 
 ```bash
 # Open rows (default: not resolved, not ignored)
@@ -141,7 +141,7 @@ curl -X POST .../manifold/failures/<id>/skip       # dedicated URL for the skip 
 
 `/retry` walks the failure's own flow (a top-level flow, OR a `subflow`
 item's own child flow — both retry identically, since a child is just an
-ordinary flow with its own `flow_id`) back through its topology to the
+ordinary flow with its own `run_id`) back through its topology to the
 first node with a currently-live error, clears that node and everything
 downstream from `stateJson`, bumps `_attemptNumber`, and resumes — the
 executor re-enters at the failing node only, skipping nothing upstream of
@@ -158,7 +158,7 @@ Implementation: `routes/operator-retry.js: retryFailureBranch`.
 Three surfaces, same underlying operation:
 
 ```
-# Dashboard: open #/runs/<flowId> → "waiting on …" card. Approve/reject
+# Dashboard: open #/runs/<runId> → "waiting on …" card. Approve/reject
 # buttons are always rendered; the edit button shows only when the pending
 # item has `text` (textarea pre-fills) or `editable: true` (empty textarea).
 # The SSE stream refreshes the page once the executor reacts.
@@ -166,12 +166,12 @@ Three surfaces, same underlying operation:
 # HTTP — what the dashboard sends (human-gate):
 curl -X POST -H 'Content-Type: application/json' \
   -d '{"itemId":"<itemId>","decision":"approve"}' \
-  http://127.0.0.1:44300/api/runs/<flowId>/approve
+  http://127.0.0.1:44300/api/runs/<runId>/approve
 
 # HTTP — gate nodes on the engine API (decision: approve | reject | edit):
 curl -X POST -H "Authorization: Bearer $MANIFOLD_BEARER" \
   -H 'Content-Type: application/json' \
-  -d '{"flowId":"<flowId>","itemId":"<itemId>","decision":"approve",
+  -d '{"runId":"<runId>","itemId":"<itemId>","decision":"approve",
        "session":"<caller session>","agentId":"<caller agent>"}' \
   http://127.0.0.1:44301/manifold/gate/resolve
 
@@ -187,16 +187,16 @@ mutation per decision either way.
 
 Three escalating strategies. Use the lowest one that fits.
 
-**A. Whole flow, fresh from `__start__` (creates a new flow id):**
+**A. Whole flow, fresh from `__start__` (creates a new runId):**
 
 ```bash
 curl -X POST -H "Authorization: Bearer $MANIFOLD_BEARER" \
-  http://127.0.0.1:44301/manifold/runs/<flowId>/rerun
+  http://127.0.0.1:44301/manifold/runs/<runId>/rerun
 ```
 
 Routes through `executor.rerunFromSource` — copies the source flow's
-args, stamps `state.rerunOf = <oldFlowId>` for dashboard lineage,
-inserts a fresh `flow_runs` row, and fires `runFlow` on it. The
+args, stamps `state.rerunOf = <oldRunId>` for dashboard lineage,
+inserts a fresh `runs` row and a matching `run_state` row, and fires `runFlow` on it. The
 original flow is untouched. Use when the failure was in `__start__`
 discovery or you genuinely want the pipeline to re-enumerate from
 scratch.
@@ -204,10 +204,10 @@ scratch.
 **B. One item of a `subflow` node (re-fire SEND/SUBMIT/etc. for a
 specific item without re-drafting):**
 
-Because every subflow item is a real, independent flow (its own `flowId`,
-`childFlowId` in `_subflowGroups[groupId][subflowKey]`), retrying one item is
+Because every subflow item is a real, independent flow (its own `runId`,
+`childRunId` in `_subflowGroups[groupId][subflowKey]`), retrying one item is
 just retrying that flow — the exact same mechanism as option A/the
-failures flow, pointed at the CHILD's own flowId instead of the parent's:
+failures flow, pointed at the CHILD's own runId instead of the parent's:
 
 ```bash
 curl -X POST -H "Authorization: Bearer $MANIFOLD_BEARER" -H "Content-Type: application/json" \
@@ -216,20 +216,20 @@ curl -X POST -H "Authorization: Bearer $MANIFOLD_BEARER" -H "Content-Type: appli
 ```
 
 where `<id>` is the failure event recorded against the child's own
-`flow_id` — `state/failure-store.js: recordEngineFailure` fires from
+`run_id` — `state/failure-store.js: recordEngineFailure` fires from
 within the CHILD's own executor iteration and records this way for any
 genuine thrown error. Every `subflow` sub-node failure throws (zero soft
 `{ _error }` returns survive anywhere in this codebase), so every
 subflow-item failure ends up recorded this way and is directly
 retryable. `branch_item_id` on the wire
-(derived read-time from `flow_node_invocations.subflow_key`) is purely
+(derived read-time from `node_invocations.subflow_key`) is purely
 descriptive — it
 doesn't gate whether a failure can be retried (see
 `routes/operator-retry.js`'s own comment).
 
 **One real caveat**:
 `recordEngineFailure` *can* also fire against the **parent's** own
-`flow_id` — `engine/child-resume-trigger.js`'s `maybeResumeParent`
+`run_id` — `engine/child-resume-trigger.js`'s `maybeResumeParent`
 calls it directly (`failure_kind: "subflow-mode-not-satisfied"`) when
 every sibling child has reached a terminal status but the subflow node's own
 `mode` ("any"/"all") isn't satisfied. That's a policy decision, not a
@@ -244,7 +244,7 @@ This walks
 the child's own topology back to the failing node exactly like a
 flow-level retry (see *Failures feed + operator recovery actions*
 above) — no manual `runtime.sqlite` surgery, no
-`branch.step`/`flow.currentStep` rewind math, no engine restart. The
+`branch.step`/`flow.currentNode` rewind math, no engine restart. The
 parent flow is untouched and stays blocked on `children-pending` until
 this one child (re-)reaches a terminal status.
 
@@ -272,7 +272,7 @@ with operator-supplied state* above.
 ## Operational quirks
 
 - **Per-run artifacts** live in `<pipelinesDir>/<id>/runs/<runId>/`,
-  not under the dashboard. The dashboard's `/api/runs/:flowId/artifacts`
+  not under the dashboard. The dashboard's `/api/runs/:runId/artifacts`
   endpoint reads from there.
 - **State is large.** Avoid stuffing huge blobs into `stateJson` —
   every revision rewrites the row. Use artifacts (file on disk) for
