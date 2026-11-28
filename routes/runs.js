@@ -1,7 +1,6 @@
 import { getNodeExecutionsStore } from "../state/node-executions.js";
 import { getAllSubflowGroups } from "../state/subflow-state.js";
 import { assembleState } from "../engine/executor-helpers.js";
-import { authorizeBearerRequest, sendUnauthorized } from "./bearer-auth.js";
 import { missingIdentityFields, refuseMissingIdentity } from "./operator.js";
 
 export function registerRunRoutes({
@@ -34,8 +33,6 @@ export function registerRunRoutes({
         res.end("method not allowed");
         return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
       const sinceMsRaw = url.searchParams.get("sinceMs");
       const sinceMs = sinceMsRaw ? Number(sinceMsRaw) : null;
@@ -78,8 +75,6 @@ export function registerRunRoutes({
         res.end("method not allowed");
         return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
       const limitRaw = url.searchParams.get("limit");
       const limit = Math.max(1, Math.min(500, Number(limitRaw) || 50));
@@ -151,8 +146,6 @@ export function registerRunRoutes({
         res.end("method not allowed");
         return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
       const raw = url.searchParams.get("flowIds") ?? "";
       const flowIds = raw.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 500);
@@ -190,8 +183,6 @@ export function registerRunRoutes({
         res.end("method not allowed");
         return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       try {
         // Deliberately lean — no bulk discuss/subflow-summary fetches (those
         // mean nothing for a queued item's glance view).
@@ -236,8 +227,6 @@ export function registerRunRoutes({
         res.end("method not allowed");
         return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
       const raw = url.searchParams.get("flowIds") ?? "";
       const flowIds = raw.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 500);
@@ -275,8 +264,6 @@ export function registerRunRoutes({
         res.end("method not allowed");
         return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
       const tail = url.pathname.slice("/manifold/runs/".length);
       const segments = tail.split("/").filter(Boolean);

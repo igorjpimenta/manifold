@@ -3,7 +3,6 @@ import { createStateStore } from "../state/state-store.js";
 import { completeCancellation } from "../engine/executor-cancel.js";
 import { getNodeExecutionsStore } from "../state/node-executions.js";
 import { resumeFlowFromGate } from "./operator-resume.js";
-import { authorizeBearerRequest, sendUnauthorized } from "./bearer-auth.js";
 
 // An operator action carries a stamped harness identity (session + agentId)
 // so it can be attributed; refuse unstamped calls instead of letting them run
@@ -159,8 +158,6 @@ export function registerOperatorRoutes({
       if (req.method !== "POST") {
         res.statusCode = 405; res.setHeader("Allow", "POST"); res.end("method not allowed"); return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       api.logger.info("manifold gate/resolve: bearer ok");
       let raw = "";
       for await (const chunk of req) raw += chunk;
@@ -195,8 +192,6 @@ export function registerOperatorRoutes({
       if (req.method !== "POST") {
         res.statusCode = 405; res.setHeader("Allow", "POST"); res.end("method not allowed"); return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       let raw = "";
       for await (const chunk of req) raw += chunk;
       let body;
@@ -283,8 +278,6 @@ export function registerOperatorRoutes({
       if (req.method !== "POST") {
         res.statusCode = 405; res.setHeader("Allow", "POST"); res.end("method not allowed"); return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       let raw = "";
       for await (const chunk of req) raw += chunk;
       let body;
@@ -329,8 +322,6 @@ export function registerOperatorRoutes({
     match: "exact",
     handler: async (req, res) => {
       if (req.method !== "POST") { res.statusCode = 405; res.setHeader("Allow", "POST"); res.end("method not allowed"); return true; }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       let raw = "";
       for await (const chunk of req) raw += chunk;
       let body;

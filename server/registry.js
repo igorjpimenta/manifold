@@ -2,13 +2,21 @@
 // call `api.registerHttpRoute({ path, auth, match, handler })` where
 // handler(req, res) ends the response and returns true — the same method
 // the gateway supplies, so `manifold serve` mounts identical handlers.
-// `auth` is ignored here: every handler guards itself with the shared
-// MANIFOLD_BEARER (routes/bearer-auth.js) and the server binds loopback.
-// Host/Origin is checked here, once, before the route table — per-route
-// bearer checks cannot see a rebinding attempt that never reaches them
-// (see local-request.js).
+// `auth` names the bearer secret the request must carry and is enforced
+// here, before the handler; an unsupported value fails registration, so a
+// typo can never leave a route public. Host/Origin is checked first, once,
+// ahead of the route table — the bearer check cannot see a rebinding
+// attempt that never reaches it (see local-request.js).
 
+import { authorizeBearerRequest, sendUnauthorized } from "../routes/bearer-auth.js";
 import { isLocalRequest } from "./local-request.js";
+
+// `auth` value → env var holding its bearer secret. Read per request so a
+// rotated secret applies without a restart; an unset secret fails closed.
+const AUTH_SECRET_ENV = {
+  plugin: "MANIFOLD_BEARER",
+  ingest: "MANIFOLD_INGEST_TOKEN",
+};
 
 export function createRouteRegistry({ logger = console, boundHost = null } = {}) {
   const routes = [];
@@ -17,7 +25,11 @@ export function createRouteRegistry({ logger = console, boundHost = null } = {})
     if (!spec?.path || typeof spec.handler !== "function") {
       throw new Error("registerHttpRoute: path and handler are required");
     }
-    routes.push({ auth: "plugin", match: "exact", ...spec });
+    const route = { auth: "plugin", match: "exact", ...spec };
+    if (!Object.hasOwn(AUTH_SECRET_ENV, route.auth)) {
+      throw new Error(`registerHttpRoute: unsupported auth "${route.auth}" for ${route.path}`);
+    }
+    routes.push(route);
   }
 
   function find(pathname) {
@@ -45,6 +57,11 @@ export function createRouteRegistry({ logger = console, boundHost = null } = {})
       return;
     }
     try {
+      const authz = authorizeBearerRequest(req, {
+        logger,
+        secret: process.env[AUTH_SECRET_ENV[route.auth]] ?? "",
+      });
+      if (!authz.ok) { sendUnauthorized(res, authz.reason); return; }
       const handled = await route.handler(req, res);
       if (handled !== true && !res.writableEnded) res.end();
     } catch (err) {

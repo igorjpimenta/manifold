@@ -11,7 +11,6 @@ import { deserialize, isGateLocked, resolveNodeDecision, classifyDecisionStatus,
 import { migrateDatabase, OPS_MIGRATIONS_FOLDER, RUNTIME_MIGRATIONS_FOLDER } from "../state/migrate.js";
 import { ensureSessionKeys } from "../state/session-keys.js";
 import { ensurePipelineNodes } from "../state/attribution-registries.js";
-import { authorizeBearerRequest, sendUnauthorized } from "../routes/bearer-auth.js";
 
 const DB_PATH = resolveStorePaths().opsDb;
 
@@ -65,11 +64,6 @@ export function registerBudgetRoutes(api, { getBroadcast, openStore: openStoreFn
   // a start-gate approval: it starts the queued pipeline in-process.
   const { emit } = createEmitter({ getBroadcast, logger: api.logger });
 
-  function requireBearer(req, res) {
-    const authz = authorizeBearerRequest(req, { logger: api.logger });
-    if (!authz.ok) { sendUnauthorized(res, authz.reason); return false; }
-    return true;
-  }
   let runtimeDbPath = runtimeSibling(DB_PATH);
   let client;
   let runtimeClient;
@@ -119,7 +113,6 @@ export function registerBudgetRoutes(api, { getBroadcast, openStore: openStoreFn
     match: "exact",
     handler: async (req, res) => {
       if (req.method !== "GET") { res.statusCode = 405; res.end("method not allowed"); return true; }
-      if (!requireBearer(req, res)) return true;
       const { rows } = await runtimeClient.execute(
         "SELECT * FROM queue_items WHERE status='pending' ORDER BY created_at ASC"
       );
@@ -136,7 +129,6 @@ export function registerBudgetRoutes(api, { getBroadcast, openStore: openStoreFn
     match: "exact",
     handler: async (req, res) => {
       if (req.method !== "POST") { res.statusCode = 405; res.end("method not allowed"); return true; }
-      if (!requireBearer(req, res)) return true;
       const body = await readBody(req);
       if (!body) { res.statusCode = 400; res.end("invalid json"); return true; }
       const { ids, decision } = body;
@@ -205,7 +197,6 @@ export function registerBudgetRoutes(api, { getBroadcast, openStore: openStoreFn
     match: "exact",
     handler: async (req, res) => {
       if (req.method !== "GET") { res.statusCode = 405; res.end("method not allowed"); return true; }
-      if (!requireBearer(req, res)) return true;
       const { rows } = await runtimeClient.execute(
         "SELECT * FROM queue_items WHERE status != 'pending' ORDER BY decided_at DESC LIMIT 50"
       );
@@ -222,7 +213,6 @@ export function registerBudgetRoutes(api, { getBroadcast, openStore: openStoreFn
     match: "exact",
     handler: async (req, res) => {
       if (req.method !== "GET") { res.statusCode = 405; res.end("method not allowed"); return true; }
-      if (!requireBearer(req, res)) return true;
       const { rows } = await client.execute("SELECT locked, day FROM gate_state WHERE id='singleton'");
       const row = rows[0] ?? null;
       const today = todayLocal();
@@ -244,7 +234,6 @@ export function registerBudgetRoutes(api, { getBroadcast, openStore: openStoreFn
     match: "exact",
     handler: async (req, res) => {
       if (req.method !== "POST") { res.statusCode = 405; res.end("method not allowed"); return true; }
-      if (!requireBearer(req, res)) return true;
       const today = todayLocal();
       await withSharedWrite(DB_PATH, () => client.execute({ sql: "UPDATE gate_state SET locked=1, day=? WHERE id='singleton'", args: [today] }));
       api.logger.info(`[manifold/budget] gate locked day=${today}`);
@@ -262,7 +251,6 @@ export function registerBudgetRoutes(api, { getBroadcast, openStore: openStoreFn
     match: "exact",
     handler: async (req, res) => {
       if (req.method !== "POST") { res.statusCode = 405; res.end("method not allowed"); return true; }
-      if (!requireBearer(req, res)) return true;
       const today = todayLocal();
       await withSharedWrite(DB_PATH, () => client.execute({ sql: "UPDATE gate_state SET locked=0, day=? WHERE id='singleton'", args: [today] }));
       api.logger.info(`[manifold/budget] gate unlocked day=${today}`);
@@ -280,7 +268,6 @@ export function registerBudgetRoutes(api, { getBroadcast, openStore: openStoreFn
     match: "exact",
     handler: async (req, res) => {
       if (req.method !== "POST") { res.statusCode = 405; res.end("method not allowed"); return true; }
-      if (!requireBearer(req, res)) return true;
       const body = await readBody(req);
       if (!body) { res.statusCode = 400; res.end("invalid json"); return true; }
       const { label, agent = "manifold", agentEmoji = "🔁", trigger = "manual",

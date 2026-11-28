@@ -1,4 +1,3 @@
-import { authorizeBearerRequest, sendUnauthorized } from "./bearer-auth.js";
 
 export function registerPipelineRoutes({ api, pipelinesRef, readStore, ensurePipelinesLoaded }) {
   // Catalog of pipeline definitions joined with run-history vitals, trimmed
@@ -15,8 +14,6 @@ export function registerPipelineRoutes({ api, pipelinesRef, readStore, ensurePip
         res.end("method not allowed");
         return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
 
       try {
         await ensurePipelinesLoaded?.();
