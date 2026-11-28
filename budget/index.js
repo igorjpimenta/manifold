@@ -65,8 +65,6 @@ export function registerBudgetRoutes(api, { getBroadcast, openStore: openStoreFn
   // a start-gate approval: it starts the queued pipeline in-process.
   const { emit } = createEmitter({ getBroadcast, logger: api.logger });
 
-  // The registry does not enforce a route's `auth` field (server/registry.js),
-  // so every budget write guards itself with the shared bearer.
   function requireBearer(req, res) {
     const authz = authorizeBearerRequest(req, { logger: api.logger });
     if (!authz.ok) { sendUnauthorized(res, authz.reason); return false; }
