@@ -20,30 +20,30 @@ GET  /api/health
 GET  /api/pipelines
 GET  /api/pipelines/:id
 GET  /api/runs?status=&pipelineId=&limit=
-GET  /api/runs/:flowId
-GET  /api/runs/:flowId/events
-GET  /api/runs/:flowId/artifacts
-GET  /api/runs/:flowId/artifacts/:name
-GET  /api/runs/:flowId/transcripts
-GET  /api/runs/:flowId/compare
+GET  /api/runs/:runId
+GET  /api/runs/:runId/events
+GET  /api/runs/:runId/artifacts
+GET  /api/runs/:runId/artifacts/:name
+GET  /api/runs/:runId/transcripts
+GET  /api/runs/:runId/compare
 GET  /api/stats
 GET  /api/stats/pipelines/:id
 GET  /api/stats/pipelines/:id/views?sinceDays=N    (pipeline-declared view payloads — see below)
 GET  /api/events    (SSE: flow_created | flow_changed | flow_terminated | pipelines_changed)
 
-POST /api/runs/:flowId/approve     body: { itemId, decision: "approve"|"reject"|"edit", text? }
+POST /api/runs/:runId/approve     body: { itemId, decision: "approve"|"reject"|"edit", text? }
                                    → 200 { decision, itemId, stillPending, status: "blocked"|"resumed" }
                                    → 400 invalid body | 404 flow not found
                                    → 409 not awaiting / itemId not pending / store write race
-POST /api/runs/:flowId/cancel      cancel a non-terminal flow
-POST /api/runs/:flowId/rerun       fresh run from __start__ (new flow id)
-POST /api/runs/:flowId/pause       pause the flow
-POST /api/runs/:flowId/resume      resume a paused flow
+POST /api/runs/:runId/cancel      cancel a non-terminal flow
+POST /api/runs/:runId/rerun       fresh run from __start__ (new runId)
+POST /api/runs/:runId/pause       pause the flow
+POST /api/runs/:runId/resume      resume a paused flow
 POST /api/runs/bulk-cancel         cancel many flows in one call
 ```
 
 Source: `dashboard/server.js`. Frontend uses hash routing (`#/`,
-`#/pipelines`, `#/pipelines/:id`, `#/runs/:flowId`), filter state in
+`#/pipelines`, `#/pipelines/:id`, `#/runs/:runId`), filter state in
 URL query (`#/?status=succeeded&range=7d`). See `dashboard/src/App.tsx`.
 
 

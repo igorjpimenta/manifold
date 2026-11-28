@@ -17,7 +17,7 @@ subpaths. Deep file paths are not a contract — only this table is.
 | `…/routes/bearer-auth` | `authorizeBearerRequest`, `sendUnauthorized` (MANIFOLD_BEARER) | sibling extension |
 | `…/state/db` | `openDb`, `getSharedDb`, `withSharedWrite`, `isSqliteBusy` | sibling extension (shared `runtime.sqlite`) |
 | `…/state/batch-writer` | `enqueue`, `enqueueRaw`, `flush`, `flushAll` | sibling extension |
-| `…/state/schema` | drizzle tables (`flowRuns`, `flowNodeExecutions`, …) | sibling extension |
+| `…/state/schema` | drizzle tables (`runs`, `runState`, `nodeInvocations`, …) | sibling extension |
 
 The map is pinned by `test/unit/api/public-exports.test.js`; adding or
 removing an entry is a breaking change for the consumers above.
@@ -37,7 +37,7 @@ removing an entry is a breaking change for the consumers above.
 | Harness adapter entry (wires a host)    | `plugins/openclaw/manifold/index.js`           |
 | Run loop / node dispatch                | `executor.js: runFlow`, `runStep`              |
 | Pipeline file discovery + validation    | `loader.js`                                    |
-| sqlite persistence (`flow_runs` table)  | `state-store.js`                               |
+| sqlite persistence (`runs`/`run_state` tables)  | `state-store.js`                        |
 | Engine CLI (`serve` modes)              | `bin/cli.js`                                   |
 | Agent-facing tools (`TOOL_DEFS`)        | `mcp/tools.js`                                 |
 | Approval helpers (dashboard + HTTP)     | `gates.js`                                     |
@@ -61,8 +61,8 @@ file carries an unguarded CREATE or a DROP/RENAME.
 
 ## SQLite shape (for direct queries / surgery)
 
-Manifold owns `flow_runs`, `flow_node_invocations`, and
-`flow_node_executions`, all in `runtime.sqlite` — the sole read/write
+Manifold owns `runs`, `run_state`, `node_invocations`, `node_executions`,
+and `run_failures`, all in `runtime.sqlite` — the sole read/write
 store for the dashboard, revival, gate-resolver, and executor.
 `registry.sqlite` is the platform's own store and is never written by
 manifold. All direct SQL surgery should target `runtime.sqlite`. Use the
@@ -70,69 +70,97 @@ manifold. All direct SQL surgery should target `runtime.sqlite`. Use the
 inspection — it's the safe default; only reach for raw `sqlite3` when you
 actually intend to write.
 
+The full v7 shape (all 19 runtime tables) lives in `state/schema.js` and
+the generated snapshots under `.migrations/runtime/`. The five tables every
+direct-SQL operation touches are below.
+
 ```
 file: <store home>/runtime.sqlite   ← manifold read/write store (use this)
-table: flow_runs
 
-flow_id             TEXT PRIMARY KEY
-pipeline_id         TEXT  (the pipeline that owns this flow — top-level id,
+table: runs                      ← immutable identity + lineage for one run
+
+id                   TEXT PRIMARY KEY
+harness              TEXT NOT NULL
+owner_id             TEXT NOT NULL DEFAULT ''
+pipeline_id          TEXT  (the pipeline that owns this run — top-level id,
                             or "<parentPipelineId>::<subflowNodeId>" for a childFlows child)
-status              TEXT  ('running' | 'blocked' | 'waiting' | 'succeeded' | 'failed' | 'skipped' | 'cancelled')
-current_step        TEXT  (node currently in flight; NULL when idle or terminal)
-last_step           TEXT  (last completed node; NULL on creation)
+parent_invocation_id TEXT  (NULL for a top-level run; FK → node_invocations.id
+                            for a childFlows subflow item — see below)
+created_at           INTEGER (ms epoch)
+deleted_at           INTEGER (ms epoch; NULL unless soft-deleted)
+
+indexes: created_at (DESC), pipeline_id, parent_invocation_id (partial, WHERE NOT NULL)
+
+
+table: run_state                 ← mutable current state for one run
+
+run_id              TEXT PRIMARY KEY  (FK → runs.id)
 revision            INTEGER
-state_json          TEXT  (JSON; the full mutable state)
-wait_json           TEXT  (JSON; null when not gated)
+status              TEXT  ('running' | 'blocked' | 'queued' | 'succeeded' | 'failed' | 'skipped' | 'cancelled')
 status_reason       TEXT  (reason for the current status — blocked/queued/failed/skipped,
                             optional on cancelled; always NULL for running/succeeded)
-owner_key           TEXT
-parent_invocation_id TEXT  (NULL for a top-level flow; FK → flow_node_invocations.id
-                            for a childFlows subflow item — see below)
+state_json          TEXT  (JSON; the full mutable state)
+current_node        TEXT  (node currently in flight; NULL when idle or terminal)
+wait_kind           TEXT  (the wait kind — null when not gated)
 cancel_requested_at INTEGER
-created_at          INTEGER (ms epoch)
 updated_at          INTEGER (ms epoch)
-ended_at            INTEGER (ms epoch; null until terminal)
-
-indexes: status, owner_key, updated_at, parent_invocation_id (partial, WHERE NOT NULL)
 
 -- "list of runs" queries (dashboard, CLI, companion clients) should filter
--- WHERE parent_invocation_id IS NULL — every childFlows subflow item is its
--- own flow_runs row and is not an independent "run" from an operator's
+-- WHERE parent_invocation_id IS NULL on `runs` — every childFlows subflow item is its
+-- own `runs` row and is not an independent "run" from an operator's
 -- perspective. See state/run-store.js's own listStmt for the canonical
--- filtered query.
+-- filtered query. Joining `run_state` on run_id supplies status/current_node.
 
 
-table: flow_node_invocations   ← one row per LOGICAL node dispatch (created once)
+table: node_invocations   ← one row per LOGICAL node dispatch (created once)
 
-id          TEXT PRIMARY KEY
-flow_id     TEXT NOT NULL       (the PARENT flow — the one that has the subflow node)
-pipeline_id TEXT
-node_id     TEXT NOT NULL       (the subflow node's own id; also its id in a
+id               TEXT PRIMARY KEY
+run_id           TEXT NOT NULL  (the run that owns this invocation — the one
+                                  that has the subflow node)
+node_id          TEXT NOT NULL  (the subflow node's own id; also its id in a
                                   root-level node's timing-only invocation)
-subflow_key TEXT                (NULL for a root-level node; the item's
-                                  derived key for a subflow child — see
-                                  pipelines.md "Item keys are kebab-case slugs")
-visit_seq   INTEGER NOT NULL DEFAULT 1  (distinguishes a genuine fresh
+subflow_key      TEXT  (NULL for a root-level node; the item's
+                         derived key for a subflow child — see
+                         pipelines.md "Item keys are kebab-case slugs")
+visit_seq        INTEGER NOT NULL DEFAULT 1  (distinguishes a genuine fresh
                                   loop-back pass from a retry/revival
                                   continuation of the same dispatch)
-invoked_at  INTEGER NOT NULL
+created_at       INTEGER NOT NULL
+result_json      TEXT  (the node's own output)
+result_written_at INTEGER
+gate_record_json TEXT  (a gate node's own record)
 
-unique index: (flow_id, node_id, COALESCE(subflow_key,''), visit_seq)
+indexes: (run_id), (node_id, subflow_key)
 
 -- subflow_key IS NOT NULL is the "this is a subflow-child invocation" signal —
--- flow_runs.parent_invocation_id joins here to find a subflow node's real
--- children: JOIN flow_runs r ON r.parent_invocation_id = flow_node_invocations.id
+-- runs.parent_invocation_id joins here to find a subflow node's real
+-- children: JOIN runs r ON r.parent_invocation_id = node_invocations.id
 
 
-table: flow_node_executions   ← one row per EXECUTION ATTEMPT of an invocation (one per retry)
+table: node_executions   ← one row per EXECUTION ATTEMPT of an invocation (one per retry)
 
 id            TEXT PRIMARY KEY
-invocation_id TEXT NOT NULL     (FK → flow_node_invocations.id)
+invocation_id TEXT NOT NULL     (FK → node_invocations.id)
 entered_at    INTEGER NOT NULL
 exited_at     INTEGER NOT NULL
-error         TEXT              (NULL on success — this is also the source
-                                  of the wire-level errorEntries[], never a
-                                  stateJson field, see State conventions)
+kind          TEXT NOT NULL DEFAULT 'legacy'
+
+indexes: (invocation_id), (exited_at)
+
+
+table: run_failures   ← one permanent row per thrown failure
+
+id              TEXT PRIMARY KEY
+run_id          TEXT NOT NULL   (FK → runs.id)
+created_at      INTEGER NOT NULL
+failed_at       INTEGER NOT NULL
+failure_summary TEXT NOT NULL
+invocation_id   TEXT            (FK → node_invocations.id; NULL when not node-scoped)
+execution_id    TEXT            (FK → node_executions.id; UNIQUE when present)
+error_type      TEXT
+
+-- run_failures is also the source of the wire-level errorEntries[],
+-- never a stateJson field, see State conventions.
 ```
 
 For dry-run-then-commit destructive SQL, wrap in `BEGIN TRANSACTION;

@@ -9,10 +9,10 @@ The static half of manifold: what a pipeline file exports, how to author it, and
 | **pipeline**    | Static definition: `{ id, goal, state, nodes, edges, groups? }` exported by a module. |
 | **node**        | One unit of work. Identified by its key in `pipeline.nodes`. Has a `kind`.            |
 | **edge**        | `(state) => nextNodeId`. Lives in `pipeline.edges[fromNodeId]`. Pure function.       |
-| **flow**        | One persistent run of a pipeline. Identified by `flowId` (UUID).                     |
+| **flow**        | One persistent run of a pipeline. Identified by `runId` (UUID).                     |
 | **state**       | Mutable JSON for a single flow. Persisted with every revision.                       |
 | **revision**    | Monotonic counter. Increments every time a node returns a `stateUpdate`.             |
-| **wait**        | `flow.waitJson` is set; flow is `blocked` or `waiting`. Resumed by external action.   |
+| **wait**        | `flow.waitKind` is set; flow is `blocked` or `waiting`. Resumed by external action.   |
 | **session**     | One agent conversation. Owned by a harness agent. See [Session keys](lifecycle.md#session-keys-agent-nodes-dispatched-by-manifold).            |
 | **item key**    | Slug identifying one item inside a `subflow` fan-out.                               |
 
@@ -73,7 +73,7 @@ copies it onto the synthesized child pipeline exactly like it copies
 into its own cascade-kind subflow.
 
 The mechanic (`executor.js`'s catch block): in a cascade-kind flow, ANY
-throw is treated like a completed dispatch, not a failure. `lastStep`
+throw is treated like a completed dispatch, not a failure. `currentNode`
 advances to the node that just threw (the failure itself is still
 durably recorded via the normal execution-write path), and the loop
 `continue`s — so on the very next pass it's **that node's own edge
@@ -191,7 +191,7 @@ recoveryActions: {
     requiresBranch: true,               // optional; hides on flow-level failures
     appliesTo: ["retry-step", "investigate"],  // recovery_hint filter
     handler: async ({ failure, body, api, logger }) => {
-      // failure : the failure_events row (see internals.md#sqlite-shape-for-direct-queries--surgery)
+      // failure : the run_failures row (see internals.md#sqlite-shape-for-direct-queries--surgery)
       // body    : parsed JSON POST body (e.g. { via?, reason? })
       // returns : { ok: true, ...arbitrary } or throws
     },
@@ -323,7 +323,7 @@ export default {
 
   // Static state shape. Merged with run args at flow start. Don't add an
   // `errors` array here — errors are never a stateJson field; every node
-  // failure is recorded to flow_node_executions and served as the
+  // failure is recorded to run_failures and served as the
   // top-level errorEntries[] (see lifecycle.md#state-conventions).
   state: {
     items: [],
