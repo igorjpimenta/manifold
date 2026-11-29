@@ -709,3 +709,43 @@ describe("costForAllPipelines — active-in-window gate (sinceMs)", () => {
     assert.ok(p, "run created in window should be included even with zero DB cost");
   });
 });
+
+// ─── SPA contract aliases ────────────────────────────────────────────────────
+// The dashboard SPA reads PipelineCost.perDay / .perRun and the rich
+// AllPipelinesCost fields; the legacy byDay/byRun/total names stay for the
+// other readers. These guard the two shapes from drifting apart again.
+
+describe("SPA cost contract", () => {
+  test("costForPipeline exposes perDay/perRun aliases alongside byDay/byRun", async () => {
+    const flowId = randomUUID();
+    await insertRow({ flowId, costTotal: 0.25, tsOffset: -1_000 });
+    const r = await costForPipeline([makeRunRaw({ flowId, pipelineId: "pipe_alias" })], "pipe_alias", DB);
+    assert.equal(r.perDay.length, 1);
+    assert.ok(Math.abs(r.perDay[0].cost - 0.25) < 1e-9);
+    assert.ok("p95Ms" in r.perDay[0], "perDay should carry the p95 latency for the time chart");
+    assert.equal(r.perRun.length, 1);
+    assert.equal(r.perRun[0].flowId, flowId);
+    assert.ok(Math.abs(r.perRun[0].cost - 0.25) < 1e-9);
+  });
+
+  test("costForPipeline empty returns expose empty perDay/perRun arrays", async () => {
+    const r = await costForPipeline([], "pipe_alias_empty", DB);
+    assert.deepEqual(r.perDay, []);
+    assert.deepEqual(r.perRun, []);
+  });
+
+  test("costForAllPipelines entries and total carry the rich fields", async () => {
+    const flowId = randomUUID();
+    await insertRow({ flowId, costTotal: 0.4 });
+    const r = await costForAllPipelines([makeRunRaw({ flowId, pipelineId: "all_rich" })], DB);
+    const p = r.pipelines.find((x) => x.pipelineId === "all_rich");
+    assert.ok(p, "pipeline entry missing");
+    assert.equal(p.runs, 1);
+    assert.equal(p.succeeded, 1);
+    assert.ok(Math.abs(p.meanCost - 0.4) < 1e-9);
+    assert.ok(Array.isArray(p.perDay), "entry.perDay must be an array");
+    assert.ok(Array.isArray(r.total.perDay), "total.perDay must be an array");
+    assert.ok(Math.abs(r.total.mean - 0.4) < 1e-9);
+    assert.ok(Array.isArray(r.total.perDay) && r.total.perDay.length >= 1);
+  });
+});

@@ -67,7 +67,7 @@ export function TodayStrip({
 // array. Today's bucket falls fully inside the window; yesterday's
 // overlaps by (24 − hoursIntoUtcDay)/24, so add that proportional
 // slice. Returns { value, title } shaped for the strip's spent prop.
-export function estimateLast24hSpent(perDay: { day: string; cost: number }[]): { value: number; title: string } {
+export function estimateLast24hSpent(perDay: { day: string; cost: number }[] = []): { value: number; title: string } {
   const now = Date.now();
   const nowDate = new Date(now);
   const utcMidnight = Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate());
@@ -77,8 +77,8 @@ export function estimateLast24hSpent(perDay: { day: string; cost: number }[]): {
     `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
   const todayKey = utcDayKey(nowDate);
   const yesterdayKey = utcDayKey(new Date(now - DAY_MS));
-  const todayCost = perDay.find((d) => d.day === todayKey)?.cost ?? 0;
-  const yesterdayCost = perDay.find((d) => d.day === yesterdayKey)?.cost ?? 0;
+  const todayCost = (perDay ?? []).find((d) => d.day === todayKey)?.cost ?? 0;
+  const yesterdayCost = (perDay ?? []).find((d) => d.day === yesterdayKey)?.cost ?? 0;
   return {
     value: todayCost + yesterdayCost * yesterdayShare,
     title: `≈ today's UTC bucket ($${todayCost.toFixed(2)}) + ${Math.round(yesterdayShare * 100)}% of yesterday's ($${yesterdayCost.toFixed(2)})`,
