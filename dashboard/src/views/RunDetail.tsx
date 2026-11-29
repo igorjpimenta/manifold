@@ -110,7 +110,7 @@ export function RunDetail({ flowId }: { flowId: string }) {
             {run.pipelineId && <CopyButton value={run.pipelineId} label="copy pipelineId" className="ml-2" />}
           </dd>
           <dt className="text-fg-dim">status</dt><dd><StatusBadge status={run.status} /></dd>
-          <dt className="text-fg-dim">current step</dt><dd className="font-mono">{run.currentStep ?? "?"}</dd>
+          <dt className="text-fg-dim">current step</dt><dd className="font-mono">{run.currentStep ?? run.lastStep ?? "?"}</dd>
           <dt className="text-fg-dim">revision</dt><dd className="font-mono text-fg-dim">{run.revision}</dd>
           <dt className="text-fg-dim">runId</dt>
           <dd className="font-mono text-fg-dim text-xs break-all">
@@ -165,7 +165,7 @@ export function RunDetail({ flowId }: { flowId: string }) {
       <Card>
         <CardHeader>
           <CardTitle>graph</CardTitle>
-          <span className="text-fg-dim font-mono text-xs">current: {run.currentStep ?? "?"}</span>
+          <span className="text-fg-dim font-mono text-xs">current: {run.currentStep ?? run.lastStep ?? "?"}</span>
         </CardHeader>
         {pipeline && <GraphView pipeline={pipeline} run={run} tree={tree} />}
         <PathTrail history={tree?.map((i) => i.nodeId)} />
@@ -232,7 +232,7 @@ export function RunDetail({ flowId }: { flowId: string }) {
 
 function formatEventBody(evt: LiveEvent): string {
   switch (evt.kind) {
-    case "run.created":   return `created at ${evt.currentStep ?? "?"} (${evt.status})`;
+    case "run.created":   return `created at ${evt.currentStep ?? evt.lastStep ?? "?"} (${evt.status})`;
     case "run.ended": return `terminated (${evt.status})`;
     case "run.updated": {
       const step = evt.prevStep !== evt.currStep ? `step ${evt.prevStep ?? "?"} → ${evt.currStep ?? "?"}` : `rev ${evt.revision ?? "?"}`;

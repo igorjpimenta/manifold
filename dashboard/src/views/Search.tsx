@@ -173,7 +173,7 @@ function Results({ result }: { result: SearchResponse }) {
                     {h.pipelineId}
                   </a>
                 )}
-                {h.currentStep && <span className="font-mono text-xs text-fg-dim">@ {h.currentStep}</span>}
+                {(h.currentStep ?? h.lastStep) && <span className="font-mono text-xs text-fg-dim">@ {h.currentStep ?? h.lastStep}</span>}
                 <span className="text-xs text-fg-dim ml-auto">{fmtRel(h.updatedAt)}</span>
               </div>
               <ul className="mt-2 flex flex-col gap-1">

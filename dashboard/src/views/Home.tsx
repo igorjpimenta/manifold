@@ -144,7 +144,7 @@ export function Home() {
         if (t < dayLo || t >= dayHi) return false;
       }
       if (needle) {
-        const hay = [r.pipelineId, r.currentStep, r.flowId, r.statusReason, r.waitKind]
+        const hay = [r.pipelineId, r.currentStep ?? r.lastStep, r.flowId, r.statusReason, r.waitKind]
           .filter(Boolean).join(" ").toLowerCase();
         if (!hay.includes(needle)) return false;
       }
@@ -423,7 +423,7 @@ export function Home() {
                         </div>
                         <div className="flex items-baseline gap-2 mt-0.5 text-xs text-fg-dim font-mono">
                           <span>{r.flowId.slice(0, 8)}</span>
-                          {r.currentStep && <span>· {r.currentStep}</span>}
+                          {(r.currentStep ?? r.lastStep) && <span>· {r.currentStep ?? r.lastStep}</span>}
                         </div>
                       </a>
                     ))}
@@ -444,7 +444,7 @@ export function Home() {
                             </TD>
                             <TD className="font-mono">{r.pipelineId ?? "?"}</TD>
                             <TD><StatusBadge status={r.status} /></TD>
-                            <TD className="font-mono text-fg-dim">{r.currentStep ?? "?"}</TD>
+                            <TD className="font-mono text-fg-dim">{r.currentStep ?? r.lastStep ?? "?"}</TD>
                             <TD className="font-mono text-fg-dim">{r.waitKind ?? ""}</TD>
                             <TD><SubflowSummary groups={r.subflows} /></TD>
                             <TD className="text-fg-dim">{formatTime(r.updatedAt)}</TD>

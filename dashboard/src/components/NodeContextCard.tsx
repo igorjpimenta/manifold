@@ -88,8 +88,8 @@ export function NodeContextCard({
                       <span className="font-mono text-xs truncate flex-1">{r.flowId.slice(0, 12)}…</span>
                       <span className="text-[10px] text-fg-dim shrink-0">{fmtRel(r.updatedAt)}</span>
                     </div>
-                    {r.currentStep && (
-                      <div className="mt-0.5 text-[11px] font-mono text-fg-dim">{r.currentStep}</div>
+                    {(r.currentStep ?? r.lastStep) && (
+                      <div className="mt-0.5 text-[11px] font-mono text-fg-dim">{r.currentStep ?? r.lastStep}</div>
                     )}
                   </a>
                 ))}
@@ -106,7 +106,7 @@ export function NodeContextCard({
                           <a href={`#/runs/${r.flowId}`} className="hover:underline">{r.flowId.slice(0, 12)}…</a>
                         </TD>
                         <TD><StatusBadge status={r.status} /></TD>
-                        <TD className="font-mono text-xs text-fg-dim">{r.currentStep ?? ""}</TD>
+                        <TD className="font-mono text-xs text-fg-dim">{r.currentStep ?? r.lastStep ?? ""}</TD>
                         <TD className="text-xs text-fg-dim">{fmtRel(r.updatedAt)}</TD>
                       </TR>
                     ))}
