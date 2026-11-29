@@ -202,9 +202,8 @@ export default definePluginEntry({
     const sessionUrl = `http://127.0.0.1:${gatewayPort}${SESSION_PATH}`;
 
     registerManifoldMetaHook(api);
-    // The event route checks the operator bearer — the same secret this
-    // process already hands the child through buildCoreEnv's baseEnv — so the
-    // emitter reuses it instead of minting a second ingest-only secret.
+    // The event route checks the operator bearer, which this process already
+    // hands the child through buildCoreEnv's baseEnv.
     registerTelemetryHooks(api, {
       ingestUrl: `http://127.0.0.1:${coreApiPort}/manifold/telemetry/event`,
       token: process.env.MANIFOLD_BEARER,

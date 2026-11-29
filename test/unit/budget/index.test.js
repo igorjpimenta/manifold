@@ -291,8 +291,7 @@ describe("registerBudgetRoutes — bearer guard", () => {
     return path.join(os.tmpdir(), `budget-auth-test-${randomUUID()}.sqlite`);
   }
 
-  // Auth runs in the registry, before dispatch — these go through it the way
-  // `manifold serve` does instead of calling the handler directly.
+  // Auth runs in the registry, so these dispatch through it as serve does.
   async function dispatch(api, req) {
     const registry = createRouteRegistry({ logger: { warn() {} } });
     for (const r of api._routes) registry.registerHttpRoute(r);
@@ -350,8 +349,7 @@ describe("registerBudgetRoutes — start-gate approval", () => {
     const dbPath = tmpDbPath();
     registerBudgetRoutes(api, { openStore: () => openStore({ dbPath }), onStartGateApproved });
     await api.runtime.approvalQueue.isGateLocked();
-    // queue_items.pipeline_id is a real FK — seeding a flow is what puts the
-    // pipeline row in the registry.
+    // queue_items.pipeline_id is a real FK — the flow seed creates the row.
     await seedFlow(dbPath, "flow-1");
 
     const itemId = await api.runtime.approvalQueue.enqueueNodeApproval({

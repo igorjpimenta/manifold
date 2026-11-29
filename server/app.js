@@ -240,8 +240,6 @@ export function createManifoldApp({ host, config = {} } = {}) {
 
   service("manifold-read-store", async () => {}, async () => { sessionIndex?.close?.(); });
 
-  // The agent-facing half of a discuss turn: it takes no HTTP shape of its
-  // own, so the discuss routes and the WS dialog both call it directly.
   const { handleDiscuss: runDiscussTurn } = createDiscussHandler({
     api: routeHost,
     discussStore,
@@ -307,12 +305,10 @@ export function createManifoldApp({ host, config = {} } = {}) {
     getBroadcast,
     // The app's store home, not the harness default the module carries.
     openStore: (opts = {}) => openBudgetStore({ dbPath: storePaths.opsDb, runtimeDbPath, ...opts }),
-    // In-process resume for flow-bound budget approvals (no HTTP loopback).
     onFlowResume: ({ flowId, nodeId, decision }) => resumeFlowFromGate({
       store, readStore, admissionQueueStore, runStore, executor,
       logger, flowId, nodeId, decision,
     }),
-    // In-process start for an approved start-gate item (no HTTP loopback).
     onStartGateApproved: (args) => startPipeline(args),
   });
   registerTelemetry(routeHost, { getBroadcast, _dbPath: storePaths.opsDb });

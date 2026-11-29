@@ -10,9 +10,7 @@ after(() => {
   else process.env.MANIFOLD_BEARER = SAVED_BEARER;
 });
 
-// Every request carries the shared bearer unless a test opts out with
-// `authorization: undefined` — auth runs before the handler, so a test that
-// never mentions auth would otherwise stop at 401.
+// Defaults to a valid bearer; a test opts out with `authorization: undefined`.
 function fakeReq(url, method = "GET", headers = {}) {
   return {
     url,

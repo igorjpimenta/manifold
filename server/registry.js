@@ -1,22 +1,13 @@
-// The HTTP route registry the route modules already speak: route modules
-// call `api.registerHttpRoute({ path, auth, match, handler })` where
-// handler(req, res) ends the response and returns true — the same method
-// the gateway supplies, so `manifold serve` mounts identical handlers.
-// `auth` names the bearer secret the request must carry and is enforced
-// here, before the handler; an unsupported value fails registration, so a
-// typo can never leave a route public. Host/Origin is checked first, once,
-// ahead of the route table — the bearer check cannot see a rebinding
-// attempt that never reaches it (see local-request.js).
+// Route modules call `api.registerHttpRoute({ path, auth, match, handler })`
+// and their handler(req, res) ends the response and returns true.
+//
+// `auth` is enforced before the handler: it must be "plugin" (the operator
+// bearer, read per request, fail-closed when unset) or registration throws.
+// Host/Origin runs ahead of the bearer compare so a rebinding attempt never
+// reaches it (see local-request.js).
 
 import { authorizeBearerRequest, sendUnauthorized } from "../routes/bearer-auth.js";
 import { isLocalRequest } from "./local-request.js";
-
-// One route secret: the operator bearer, which authorizeBearerRequest reads
-// per request (so a rotated secret applies without a restart) and fails closed
-// on when unset. `auth` is the field the gateway's registry reads too, so it
-// stays in the spec — but core accepts only "plugin" and rejects anything else
-// at registration, so a typo can never leave a route public.
-const SUPPORTED_AUTH = "plugin";
 
 export function createRouteRegistry({ logger = console, boundHost = null } = {}) {
   const routes = [];
@@ -26,7 +17,7 @@ export function createRouteRegistry({ logger = console, boundHost = null } = {})
       throw new Error("registerHttpRoute: path and handler are required");
     }
     const route = { auth: "plugin", match: "exact", ...spec };
-    if (route.auth !== SUPPORTED_AUTH) {
+    if (route.auth !== "plugin") {
       throw new Error(`registerHttpRoute: unsupported auth "${route.auth}" for ${route.path}`);
     }
     routes.push(route);

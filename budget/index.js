@@ -57,11 +57,10 @@ async function readBody(req) {
 }
 
 export function registerBudgetRoutes(api, { getBroadcast, openStore: openStoreFn = openStore, onFlowResume, onStartGateApproved } = {}) {
-  // onFlowResume({flowId, nodeId, decision}) resumes a flow-bound approval
-  // in-process (routes/operator-resume.js, injected by index.js) — no HTTP
-  // loopback. Absent (tests), per-node resume is skipped but the decision
-  // still commits and broadcasts. onStartGateApproved has the same contract for
-  // a start-gate approval: it starts the queued pipeline in-process.
+  // Injected by index.js: onFlowResume({flowId, nodeId, decision}) resumes a
+  // flow-bound approval, onStartGateApproved({pipelineId, args, via,
+  // parentSessionKey}) starts the gated pipeline. Absent (tests) the decision
+  // still commits and broadcasts — only the follow-through is skipped.
   const { emit } = createEmitter({ getBroadcast, logger: api.logger });
 
   let runtimeDbPath = runtimeSibling(DB_PATH);
@@ -155,8 +154,6 @@ export function registerBudgetRoutes(api, { getBroadcast, openStore: openStoreFn
         });
         for (const row of decided) {
           if (row.flow_id) {
-            // In-process resume (routes/operator-resume.js). Absent (tests),
-            // per-node resume is skipped but the decision still commits.
             if (onFlowResume) {
               try { await onFlowResume({ flowId: row.flow_id, nodeId: row.node, decision }); } catch {}
             }
