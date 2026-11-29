@@ -75,7 +75,7 @@ export function registerTelemetry(api, { getBroadcast, _dbPath } = {}) {
   // cost.usage); ingest.js derives the rows.
   api.registerHttpRoute({
     path: "/manifold/telemetry/event",
-    auth: "ingest",
+    auth: "plugin",
     match: "exact",
     handler: async (req, res) => {
       if (req.method !== "POST") {

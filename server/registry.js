@@ -11,12 +11,12 @@
 import { authorizeBearerRequest, sendUnauthorized } from "../routes/bearer-auth.js";
 import { isLocalRequest } from "./local-request.js";
 
-// `auth` value → env var holding its bearer secret. Read per request so a
-// rotated secret applies without a restart; an unset secret fails closed.
-const AUTH_SECRET_ENV = {
-  plugin: "MANIFOLD_BEARER",
-  ingest: "MANIFOLD_INGEST_TOKEN",
-};
+// One route secret: the operator bearer, which authorizeBearerRequest reads
+// per request (so a rotated secret applies without a restart) and fails closed
+// on when unset. `auth` is the field the gateway's registry reads too, so it
+// stays in the spec — but core accepts only "plugin" and rejects anything else
+// at registration, so a typo can never leave a route public.
+const SUPPORTED_AUTH = "plugin";
 
 export function createRouteRegistry({ logger = console, boundHost = null } = {}) {
   const routes = [];
@@ -26,7 +26,7 @@ export function createRouteRegistry({ logger = console, boundHost = null } = {})
       throw new Error("registerHttpRoute: path and handler are required");
     }
     const route = { auth: "plugin", match: "exact", ...spec };
-    if (!Object.hasOwn(AUTH_SECRET_ENV, route.auth)) {
+    if (route.auth !== SUPPORTED_AUTH) {
       throw new Error(`registerHttpRoute: unsupported auth "${route.auth}" for ${route.path}`);
     }
     routes.push(route);
@@ -57,10 +57,7 @@ export function createRouteRegistry({ logger = console, boundHost = null } = {})
       return;
     }
     try {
-      const authz = authorizeBearerRequest(req, {
-        logger,
-        secret: process.env[AUTH_SECRET_ENV[route.auth]] ?? "",
-      });
+      const authz = authorizeBearerRequest(req, { logger });
       if (!authz.ok) { sendUnauthorized(res, authz.reason); return; }
       const handled = await route.handler(req, res);
       if (handled !== true && !res.writableEnded) res.end();

@@ -3,16 +3,11 @@ import assert from "node:assert/strict";
 import { createRouteRegistry } from "../../../server/registry.js";
 
 const TEST_BEARER = "test-bearer-registry";
-const TEST_INGEST = "test-ingest-registry";
 const SAVED_BEARER = process.env.MANIFOLD_BEARER;
-const SAVED_INGEST = process.env.MANIFOLD_INGEST_TOKEN;
 process.env.MANIFOLD_BEARER = TEST_BEARER;
-process.env.MANIFOLD_INGEST_TOKEN = TEST_INGEST;
 after(() => {
   if (SAVED_BEARER === undefined) delete process.env.MANIFOLD_BEARER;
   else process.env.MANIFOLD_BEARER = SAVED_BEARER;
-  if (SAVED_INGEST === undefined) delete process.env.MANIFOLD_INGEST_TOKEN;
-  else process.env.MANIFOLD_INGEST_TOKEN = SAVED_INGEST;
 });
 
 // Every request carries the shared bearer unless a test opts out with
@@ -139,9 +134,9 @@ describe("createRouteRegistry", () => {
 });
 
 describe("createRouteRegistry — auth", () => {
-  function registryWith(path, handler, auth) {
+  function registryWith(path, handler) {
     const registry = createRouteRegistry({ logger: { warn() {} } });
-    registry.registerHttpRoute({ path, ...(auth ? { auth } : {}), handler });
+    registry.registerHttpRoute({ path, handler });
     return registry;
   }
 
@@ -163,40 +158,39 @@ describe("createRouteRegistry — auth", () => {
     assert.equal(JSON.parse(res.body).reason, "no-match");
   });
 
-  it("auth: \"ingest\" is checked against MANIFOLD_INGEST_TOKEN, not the shared bearer", async () => {
-    const registry = registryWith("/manifold/telemetry/event", async (req, res) => { res.end("ingested"); return true; }, "ingest");
+  it("guards the telemetry event route with the one operator bearer", async () => {
+    const registry = registryWith("/manifold/telemetry/event", async (req, res) => { res.end("ingested"); return true; });
     const denied = fakeRes();
-    await registry.handle(fakeReq("/manifold/telemetry/event", "POST"), denied);
+    await registry.handle(fakeReq("/manifold/telemetry/event", "POST", { authorization: undefined }), denied);
     assert.equal(denied.statusCode, 401);
     assert.equal(denied.body.includes("ingested"), false);
 
     const allowed = fakeRes();
-    await registry.handle(
-      fakeReq("/manifold/telemetry/event", "POST", { authorization: `Bearer ${TEST_INGEST}` }), allowed);
+    await registry.handle(fakeReq("/manifold/telemetry/event", "POST"), allowed);
     assert.equal(allowed.body, "ingested");
   });
 
-  it("fails closed when the route's secret is unset", async () => {
-    const saved = process.env.MANIFOLD_INGEST_TOKEN;
-    delete process.env.MANIFOLD_INGEST_TOKEN;
+  it("fails closed when MANIFOLD_BEARER is unset", async () => {
+    const saved = process.env.MANIFOLD_BEARER;
+    delete process.env.MANIFOLD_BEARER;
     try {
-      const registry = registryWith("/manifold/telemetry/event", async (req, res) => { res.end("ingested"); return true; }, "ingest");
+      const registry = registryWith("/manifold/thing", async (req, res) => { res.end("ok"); return true; });
       const res = fakeRes();
-      await registry.handle(fakeReq("/manifold/telemetry/event", "POST", { authorization: `Bearer ${TEST_INGEST}` }), res);
+      await registry.handle(fakeReq("/manifold/thing", "POST"), res);
       assert.equal(res.statusCode, 401);
       assert.equal(JSON.parse(res.body).reason, "no-secret");
     } finally {
-      if (saved === undefined) delete process.env.MANIFOLD_INGEST_TOKEN;
-      else process.env.MANIFOLD_INGEST_TOKEN = saved;
+      if (saved === undefined) delete process.env.MANIFOLD_BEARER;
+      else process.env.MANIFOLD_BEARER = saved;
     }
   });
 
   it("refuses an unsupported auth value at registration, so a typo cannot leave a route public", () => {
     const registry = createRouteRegistry({ logger: { warn() {} } });
-    for (const auth of ["gateway", "publik", ""]) {
+    for (const auth of ["gateway", "ingest", "publik", ""]) {
       assert.throws(
         () => registry.registerHttpRoute({ path: "/manifold/x", auth, handler: async () => true }),
-        new RegExp(`unsupported auth "${auth === "" ? "" : auth}"`),
+        new RegExp(`unsupported auth "${auth}"`),
         `auth "${auth}" must be rejected`,
       );
     }

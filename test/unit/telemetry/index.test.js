@@ -22,13 +22,13 @@ function makeMockApi() {
   };
 }
 
-process.env.MANIFOLD_INGEST_TOKEN = "test-ingest";
+process.env.MANIFOLD_BEARER = "test-bearer-telemetry";
 
 async function ingest(api, payload) {
   const route = api._routes["/manifold/telemetry/event"];
   const req = {
     method: "POST",
-    headers: { authorization: "Bearer test-ingest" },
+    headers: { authorization: "Bearer test-bearer-telemetry" },
     async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(payload)); },
   };
   const res = { statusCode: 0, setHeader() {}, end() {} };
