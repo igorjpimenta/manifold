@@ -247,7 +247,7 @@ export default definePluginEntry({
         if (body.error) { sendJson(res, body.status, { ok: false, error: body.error }); return true; }
         try {
           const result = await runTurn(body.value ?? {});
-          sendJson(res, 200, { ok: true, text: result.text ?? "", runId: result.runId ?? null, usage: result.usage ?? null });
+          sendJson(res, 200, { ok: true, text: result.text ?? "", runId: result.runId ?? null, usage: result.usage ?? null, toolResult: result.toolResult ?? null });
         } catch (err) {
           api.logger.warn(`manifold: turn failed: ${err?.message ?? err}`);
           sendJson(res, 502, { ok: false, error: err?.message ?? String(err) });

@@ -81,6 +81,27 @@ describe("createHttpRunTurn", () => {
     assert.equal(JSON.parse(seen.init.body).flowId, "f1");
   });
 
+  it("carries the turn's toolResult through the bridge hop", async () => {
+    const toolResult = { kind: "tool-result", payload: { score: 84 } };
+    const runTurn = createHttpRunTurn({
+      url: "http://127.0.0.1:18789/api/manifold/turn",
+      token: "secret",
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, text: "", runId: "run-2", toolResult }) }),
+    });
+    const result = await runTurn({ flowId: "f1", text: "work" });
+    assert.deepEqual(result.toolResult, toolResult);
+  });
+
+  it("leaves toolResult null when the bridge sends none", async () => {
+    const runTurn = createHttpRunTurn({
+      url: "http://127.0.0.1:18789/api/manifold/turn",
+      token: "secret",
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, text: "hi", runId: "run-3" }) }),
+    });
+    const result = await runTurn({ flowId: "f1", text: "work" });
+    assert.equal(result.toolResult, null);
+  });
+
   it("throws with the bridge's error text on a failed turn", async () => {
     const runTurn = createHttpRunTurn({
       url: "http://127.0.0.1:18789/api/manifold/turn",

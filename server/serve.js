@@ -66,7 +66,7 @@ export function createHttpRunTurn({ url, token, timeoutMs = 600_000, logger, fet
       logger?.warn?.(`manifold: agent turn failed: ${detail}`);
       throw new Error(`manifold: agent turn failed: ${detail}`);
     }
-    return { text: payload.text ?? "", runId: payload.runId ?? null, usage: payload.usage ?? null };
+    return { text: payload.text ?? "", runId: payload.runId ?? null, usage: payload.usage ?? null, toolResult: payload.toolResult ?? null };
   };
 }
 
