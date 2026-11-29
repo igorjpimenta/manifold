@@ -235,7 +235,7 @@ function formatEventBody(evt: LiveEvent): string {
     case "run.created":   return `created at ${evt.currentStep ?? "?"} (${evt.status})`;
     case "run.ended": return `terminated (${evt.status})`;
     case "run.updated": {
-      const step = evt.prevStep !== evt.currStep ? `step ${evt.prevStep ?? "?"} → ${evt.currStep ?? "?"}` : `rev ${evt.revision}`;
+      const step = evt.prevStep !== evt.currStep ? `step ${evt.prevStep ?? "?"} → ${evt.currStep ?? "?"}` : `rev ${evt.revision ?? "?"}`;
       const status = evt.prevStatus !== evt.currStatus ? ` · ${evt.prevStatus} → ${evt.currStatus}` : "";
       const keys = (evt.stateKeysAdded?.length || evt.stateKeysRemoved?.length)
         ? ` · keys ${(evt.stateKeysAdded ?? []).map((k) => `+${k}`).join(" ")} ${(evt.stateKeysRemoved ?? []).map((k) => `-${k}`).join(" ")}`
