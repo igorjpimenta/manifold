@@ -172,51 +172,6 @@ check: `(state) => (state.AGENT_ID !== undefined ? "__end__" : null)` — a
 throw never merges `state[nodeId]`, so presence alone (any shape) is the
 success signal.
 
-### Optional: `recoveryActions`
-
-Pipelines can declare custom operator-recovery actions surfaced on the
-operator Failures inbox. Each entry is a `kind` (URL slug + dispatch
-key) → descriptor + handler. The framework merges these with three
-always-on defaults (`retry`, `ignore`, `unignore`) and exposes the
-result per failure row as `available_actions[]`; clients render verbatim,
-no pipeline-id awareness.
-
-```js
-recoveryActions: {
-  skip: {
-    label: "Skip",
-    icon: "tray.and.arrow.down.fill",   // SF Symbol — rendered verbatim by clients that support them
-    tint: "danger",                     // info | warning | danger | neutral
-    destructive: true,                  // optional; UI may confirm before firing
-    requiresBranch: true,               // optional; hides on flow-level failures
-    appliesTo: ["retry-step", "investigate"],  // recovery_hint filter
-    handler: async ({ failure, body, api, logger }) => {
-      // failure : the failure_events row (see internals.md#sqlite-shape-for-direct-queries--surgery)
-      // body    : parsed JSON POST body (e.g. { via?, reason? })
-      // returns : { ok: true, ...arbitrary } or throws
-    },
-  },
-},
-```
-
-**Kinds reserved for the framework:** `retry`, `ignore`, `unignore`.
-Pipelines that declare these are silently dropped from the merge — use
-custom kinds (`skip`, `archive`, `mark-spam`, whatever your pipeline's
-semantic is).
-
-**Auto-resolve:** after a custom handler succeeds, the framework
-resolves any open failure rows for the same `(pipeline_id,
-branch_item_id)` tuple with `resolved_via = "auto:operator-<kind>"` —
-pipelines don't have to touch the failure store themselves.
-
-Example: a pipeline whose `skip` handler
-writes `<workspace>/.shared/<domain>/skipped/<itemId>.md` so
-future FILTER passes exclude the listing. Implementation lives in
-`recovery-actions.js` (descriptor merge + handler lookup); HTTP
-dispatch in `index.js: /manifold/failures/<id>/action/<kind>`.
-
-
-
 ## Common author mistakes (read this before writing a pipeline)
 
 If you've written pipelines for other graph runtimes (LangGraph, n8n, Airflow, etc.), some of manifold's names and call conventions will not be what you expect. The loader catches the structural mistakes; the runtime catches the rest. Skim this table first — every row below has been hit by a real author shipping a real pipeline.

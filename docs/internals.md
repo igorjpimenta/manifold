@@ -19,7 +19,7 @@ subpaths. Deep file paths are not a contract — only this table is.
 | `…/state/batch-writer` | `enqueue`, `enqueueRaw`, `flush`, `flushAll` | sibling extension |
 | `…/state/schema` | drizzle tables (`flowRuns`, `flowNodeExecutions`, …) | sibling extension |
 
-The map is pinned by `test/unit/api/public-exports.test.js`; adding or
+The map is pinned by `test/unit/contract/public-exports.test.js`; adding or
 removing an entry is a breaking change for the consumers above.
 
 
