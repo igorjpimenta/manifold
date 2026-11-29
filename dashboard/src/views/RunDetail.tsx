@@ -120,10 +120,10 @@ export function RunDetail({ flowId }: { flowId: string }) {
           {cost && cost.total > 0 && (
             <>
               <dt className="text-fg-dim">cost</dt>
-              <dd className="font-mono" title={`models: ${Object.keys(cost.byModel).join(", ")} · sessions: ${cost.bySession.length}`}>
+              <dd className="font-mono" title={`models: ${Object.keys(cost.byModel).join(", ")} · sessions: ${Object.keys(cost.bySession).length}`}>
                 ${cost.total.toFixed(4)}
                 <span className="text-fg-dim text-xs ml-2">
-                  {cost.bySession.length} session{cost.bySession.length === 1 ? "" : "s"} · {(cost.tokens.input + cost.tokens.output + cost.tokens.cacheRead).toLocaleString()} tokens
+                  {Object.keys(cost.bySession).length} session{Object.keys(cost.bySession).length === 1 ? "" : "s"} · {(cost.tokens.input + cost.tokens.output + cost.tokens.cacheRead).toLocaleString()} tokens
                 </span>
               </dd>
             </>

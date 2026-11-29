@@ -570,6 +570,7 @@ async function _createRunStoreImpl({ logger, dbPath = defaultDbPath() } = {}) {
         pipelineId:     flowRuns.pipelineId,
         status:         flowRuns.status,
         lastStep:       flowRuns.lastStep,
+        revision:       flowRuns.revision,
         statusReason:   flowRuns.statusReason,
         createdAtMs:    flowRuns.createdAt,
         updatedAtMs:    flowRuns.updatedAt,

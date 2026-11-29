@@ -135,6 +135,7 @@ export function createEventBus({ store, nodeExecutionsStore, logger, dbPath = DE
         kind: "run.created",
         at: row.createdAt ?? Date.now(),
         status: row.status,
+        currentStep: row.lastStep,
         lastStep: row.lastStep,
         pipelineId: row.stateJson?.pipelineId ?? null,
       });
