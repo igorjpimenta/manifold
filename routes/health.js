@@ -5,7 +5,6 @@ import { createRequire } from "node:module";
 import { checkDb } from "../state/db-health.js";
 import { resolveStorePaths } from "../state/paths.js";
 import { noteDbFailure } from "../state/db-guard.js";
-import { authorizeBearerRequest, sendUnauthorized } from "./bearer-auth.js";
 
 const require = createRequire(import.meta.url);
 const MANIFOLD_VERSION = require("../package.json").version;
@@ -26,8 +25,6 @@ export function registerHealthRoutes({ api }) {
         res.end("method not allowed");
         return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       const db = {};
       let ok = true;
       const paths = DB_PATHS();

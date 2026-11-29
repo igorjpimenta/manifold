@@ -1,6 +1,5 @@
 // HTTP surface over failure-store: GET list + POST .../retry. "Ignore" is
 // client-local only and has no route here by design.
-import { authorizeBearerRequest, sendUnauthorized } from "./bearer-auth.js";
 import { missingIdentityFields, refuseMissingIdentity } from "./operator.js";
 
 export function registerFailureRoutes({ api, failureStore, retryFailure }) {
@@ -15,8 +14,6 @@ export function registerFailureRoutes({ api, failureStore, retryFailure }) {
         res.end("method not allowed");
         return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
       const resolved = url.searchParams.get("resolved");
       const limit = Math.min(200, Number(url.searchParams.get("limit") ?? 50) || 50);
@@ -54,8 +51,6 @@ export function registerFailureRoutes({ api, failureStore, retryFailure }) {
         res.end("method not allowed");
         return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
 
       const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
       const tail = url.pathname.slice("/manifold/failures/".length);

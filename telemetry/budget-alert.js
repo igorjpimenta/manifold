@@ -150,10 +150,8 @@ function writeState(next) {
   } catch { /* best-effort */ }
 }
 
-// gate_state is this module's to write as much as budget/index.js's: same
-// physical file (DB_PATH above), each module owning its own rows. Written
-// in-process — a threshold crossing must not depend on an HTTP round-trip to
-// a route that only this process serves.
+// gate_state is as much this module's to write as budget/index.js's — same
+// physical file (DB_PATH), each module owning its own rows.
 async function _setGateLocked(locked, logger) {
   try {
     const client = await _getClient();

@@ -8,7 +8,6 @@ import { resolveCost } from "./pricer.js";
 import { checkBudget, initCapStore } from "./budget-alert.js";
 import { registerHttpRoutes } from "./http.js";
 import { applyTelemetryEvent } from "./ingest.js";
-import { authorizeBearerRequest, sendUnauthorized } from "../routes/bearer-auth.js";
 import { createEmitter } from "../events/emit.js";
 // Module-level so repeated register() calls (config reload) share one
 // store/resolver; only the first service start opens the DB.
@@ -74,8 +73,6 @@ export function registerTelemetry(api, { getBroadcast, _dbPath } = {}) {
 
   // Adapters post semantic events (lineage.session, lineage.spawn,
   // cost.usage); ingest.js derives the rows.
-  const ingestToken = process.env.MANIFOLD_INGEST_TOKEN || "";
-
   api.registerHttpRoute({
     path: "/manifold/telemetry/event",
     auth: "plugin",
@@ -87,8 +84,6 @@ export function registerTelemetry(api, { getBroadcast, _dbPath } = {}) {
         res.end("method not allowed");
         return true;
       }
-      const authz = authorizeBearerRequest(req, { logger, secret: ingestToken });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       let size = 0;
       const chunks = [];
       for await (const chunk of req) {

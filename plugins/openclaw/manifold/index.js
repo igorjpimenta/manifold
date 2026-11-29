@@ -80,7 +80,6 @@ export function buildCoreEnv({
     MANIFOLD_TURN_URL: turnUrl,
     MANIFOLD_SESSION_URL: sessionUrl,
     MANIFOLD_TURN_TOKEN: turnToken,
-    MANIFOLD_INGEST_TOKEN: turnToken,
     MANIFOLD_DASHBOARD_ENABLED: userCfg.dashboardEnabled === false ? "false" : "true",
     MANIFOLD_DASHBOARD_PORT: String(dashboardPort),
     MANIFOLD_DASHBOARD_HOST: dashboardHost,
@@ -203,9 +202,11 @@ export default definePluginEntry({
     const sessionUrl = `http://127.0.0.1:${gatewayPort}${SESSION_PATH}`;
 
     registerManifoldMetaHook(api);
+    // The event route checks the operator bearer, which this process already
+    // hands the child through buildCoreEnv's baseEnv.
     registerTelemetryHooks(api, {
       ingestUrl: `http://127.0.0.1:${coreApiPort}/manifold/telemetry/event`,
-      token: turnToken,
+      token: process.env.MANIFOLD_BEARER,
       logger: api.logger,
     });
 

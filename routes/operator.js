@@ -3,13 +3,10 @@ import { createStateStore } from "../state/state-store.js";
 import { completeCancellation } from "../engine/executor-cancel.js";
 import { getNodeExecutionsStore } from "../state/node-executions.js";
 import { resumeFlowFromGate } from "./operator-resume.js";
-import { authorizeBearerRequest, sendUnauthorized } from "./bearer-auth.js";
 
-// An operator action carries a stamped harness identity (session + agentId)
-// so it can be attributed; refuse unstamped calls instead of letting them run
-// with nothing. The guard belongs on the HTTP boundary, not inside the work
-// functions, so in-process callers (the budget queue) never have to invent a
-// stamp.
+// An operator action carries a stamped harness identity (session + agentId);
+// refuse unstamped calls. The guard sits on the HTTP boundary, not inside the
+// work functions, so in-process callers never invent a stamp.
 export function missingIdentityFields(body, fields) {
   return fields.filter((f) => typeof body?.[f] !== "string" || !body[f].trim());
 }
@@ -48,9 +45,8 @@ export function registerOperatorRoutes({
     api,
   });
 
-  // Work the public routes (and in-process callers such as the budget queue)
-  // run directly — the caller owns the HTTP shape, the identity guard and the
-  // bearer check.
+  // Each returns {status, body} and never touches `res` — the caller owns the
+  // HTTP shape.
   async function resolveGate({ flowId, itemId, decision, source, editedText, reason }) {
     try {
       const result = await gateResolver.recordItemDecision({ flowId, itemId, decision, source, editedText, reason });
@@ -159,8 +155,6 @@ export function registerOperatorRoutes({
       if (req.method !== "POST") {
         res.statusCode = 405; res.setHeader("Allow", "POST"); res.end("method not allowed"); return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       api.logger.info("manifold gate/resolve: bearer ok");
       let raw = "";
       for await (const chunk of req) raw += chunk;
@@ -195,8 +189,6 @@ export function registerOperatorRoutes({
       if (req.method !== "POST") {
         res.statusCode = 405; res.setHeader("Allow", "POST"); res.end("method not allowed"); return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       let raw = "";
       for await (const chunk of req) raw += chunk;
       let body;
@@ -283,8 +275,6 @@ export function registerOperatorRoutes({
       if (req.method !== "POST") {
         res.statusCode = 405; res.setHeader("Allow", "POST"); res.end("method not allowed"); return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       let raw = "";
       for await (const chunk of req) raw += chunk;
       let body;
@@ -329,8 +319,6 @@ export function registerOperatorRoutes({
     match: "exact",
     handler: async (req, res) => {
       if (req.method !== "POST") { res.statusCode = 405; res.setHeader("Allow", "POST"); res.end("method not allowed"); return true; }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       let raw = "";
       for await (const chunk of req) raw += chunk;
       let body;

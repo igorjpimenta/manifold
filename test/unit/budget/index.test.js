@@ -4,6 +4,7 @@ import path from "node:path";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 import { registerBudgetRoutes, openStore } from "../../../budget/index.js";
+import { createRouteRegistry } from "../../../server/registry.js";
 import { createRunStore } from "../../../state/run-store.js";
 import { todayLocal } from "../../../budget/lib.js";
 
@@ -290,29 +291,49 @@ describe("registerBudgetRoutes — bearer guard", () => {
     return path.join(os.tmpdir(), `budget-auth-test-${randomUUID()}.sqlite`);
   }
 
-  it("rejects a budget write without the shared bearer", async () => {
+  // Auth runs in the registry, so these dispatch through it as serve does.
+  async function dispatch(api, req) {
+    const registry = createRouteRegistry({ logger: { warn() {} } });
+    for (const r of api._routes) registry.registerHttpRoute(r);
+    const res = fakeRes();
+    res.writableEnded = false;
+    await registry.handle(req, res);
+    return res;
+  }
+
+  function req(method, url, headers = {}) {
+    return { method, url, headers: { host: "127.0.0.1:44301", ...headers } };
+  }
+
+  async function registeredApi() {
     const api = makeFakeApi();
     registerBudgetRoutes(api, { openStore: () => openStore({ dbPath: tmpDbPath() }) });
     await api.runtime.approvalQueue.isGateLocked();
+    return api;
+  }
 
-    const route = api._routes.find((r) => r.path === "/manifold/budget/decide");
-    const res = fakeRes();
-    await route.handler(postReq({ ids: ["anything"], decision: "approve" }, { bearer: false }), res);
+  it("rejects a budget write without the shared bearer", async () => {
+    const api = await registeredApi();
+    const res = await dispatch(api, req("POST", "/manifold/budget/decide"));
 
     assert.equal(res.statusCode, 401);
     assert.equal(JSON.parse(res.body).error, "unauthorized");
   });
 
   it("rejects a read without the shared bearer", async () => {
-    const api = makeFakeApi();
-    registerBudgetRoutes(api, { openStore: () => openStore({ dbPath: tmpDbPath() }) });
-    await api.runtime.approvalQueue.isGateLocked();
-
-    const route = api._routes.find((r) => r.path === "/manifold/budget/pending");
-    const res = fakeRes();
-    await route.handler({ method: "GET", headers: {} }, res);
+    const api = await registeredApi();
+    const res = await dispatch(api, req("GET", "/manifold/budget/pending"));
 
     assert.equal(res.statusCode, 401);
+  });
+
+  it("admits a read carrying the shared bearer", async () => {
+    const api = await registeredApi();
+    const res = await dispatch(
+      api, req("GET", "/manifold/budget/pending", { authorization: `Bearer ${TEST_BEARER}` }));
+
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(JSON.parse(res.body), { items: [] });
   });
 });
 
@@ -328,8 +349,7 @@ describe("registerBudgetRoutes — start-gate approval", () => {
     const dbPath = tmpDbPath();
     registerBudgetRoutes(api, { openStore: () => openStore({ dbPath }), onStartGateApproved });
     await api.runtime.approvalQueue.isGateLocked();
-    // queue_items.pipeline_id is a real FK — seeding a flow is what puts the
-    // pipeline row in the registry.
+    // queue_items.pipeline_id is a real FK — the flow seed creates the row.
     await seedFlow(dbPath, "flow-1");
 
     const itemId = await api.runtime.approvalQueue.enqueueNodeApproval({

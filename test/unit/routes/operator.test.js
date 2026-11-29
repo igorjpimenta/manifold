@@ -1,6 +1,7 @@
 import { test, mock, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { createMockApi, createMockRes, createMockReq } from "../../helpers/mock-api.js";
+import { createRouteRegistry } from "../../../server/registry.js";
 
 const TEST_BEARER = "test-bearer-operator";
 const SAVED_BEARER = process.env.MANIFOLD_BEARER;
@@ -347,11 +348,13 @@ describe("registerOperatorRoutes — cancel handler ownerKey mismatch fallback",
 });
 
 describe("registerOperatorRoutes — resume-from-gate handler", { skip: SKIP_MSG }, () => {
-  test("rejects a request without the bearer", async () => {
+  test("rejects a request without the bearer (enforced by the registry)", async () => {
     const { api, routes } = createMockApi();
     registerOperatorRoutes(makeDeps(api));
+    const registry = createRouteRegistry({ logger: { warn() {} } });
+    for (const r of routes) registry.registerHttpRoute(r);
     const res = createMockRes();
-    await route(routes, "/manifold/resume-from-gate").handler(
+    await registry.handle(
       createMockReqWithBody("POST", "/manifold/resume-from-gate", { flowId: "f1" }, { bearer: false }), res);
     assert.equal(res.statusCode, 401);
   });
