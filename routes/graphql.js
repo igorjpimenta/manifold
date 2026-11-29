@@ -1,7 +1,6 @@
 // Read-only query surface: POST /manifold/graphql replaces per-view REST
 // polling. Mutations are intentionally absent — writes go through POST routes.
 import { createRootValue, executeQuery } from "../graphql/schema.js";
-import { authorizeBearerRequest, sendUnauthorized } from "./bearer-auth.js";
 
 export function registerGraphqlRoutes({
   api,
@@ -21,8 +20,6 @@ export function registerGraphqlRoutes({
         res.end("method not allowed");
         return true;
       }
-      const authz = authorizeBearerRequest(req, { logger: api.logger });
-      if (!authz.ok) { sendUnauthorized(res, authz.reason); return true; }
       let raw = "";
       try {
         for await (const chunk of req) raw += chunk;

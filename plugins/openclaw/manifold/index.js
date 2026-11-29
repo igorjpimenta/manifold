@@ -80,7 +80,6 @@ export function buildCoreEnv({
     MANIFOLD_TURN_URL: turnUrl,
     MANIFOLD_SESSION_URL: sessionUrl,
     MANIFOLD_TURN_TOKEN: turnToken,
-    MANIFOLD_INGEST_TOKEN: turnToken,
     MANIFOLD_DASHBOARD_ENABLED: userCfg.dashboardEnabled === false ? "false" : "true",
     MANIFOLD_DASHBOARD_PORT: String(dashboardPort),
     MANIFOLD_DASHBOARD_HOST: dashboardHost,
@@ -203,9 +202,11 @@ export default definePluginEntry({
     const sessionUrl = `http://127.0.0.1:${gatewayPort}${SESSION_PATH}`;
 
     registerManifoldMetaHook(api);
+    // The event route checks the operator bearer, which this process already
+    // hands the child through buildCoreEnv's baseEnv.
     registerTelemetryHooks(api, {
       ingestUrl: `http://127.0.0.1:${coreApiPort}/manifold/telemetry/event`,
-      token: turnToken,
+      token: process.env.MANIFOLD_BEARER,
       logger: api.logger,
     });
 
@@ -231,8 +232,7 @@ export default definePluginEntry({
     // and an `auth: "plugin"` handler carries no scope at all — so the public
     // route, which the core calls with the per-boot token, loops back through
     // the env-var Bearer to the `auth: "gateway"` sibling, whose handler runs
-    // with CLI_DEFAULT_OPERATOR_SCOPES ambient (the same crossing
-    // manifold's own elevation.js documents for gate resolution).
+    // with CLI_DEFAULT_OPERATOR_SCOPES ambient.
     api.registerHttpRoute({
       path: ELEV_TURN_PATH,
       auth: "gateway",

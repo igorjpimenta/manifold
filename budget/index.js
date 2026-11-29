@@ -56,26 +56,13 @@ async function readBody(req) {
   catch { return null; }
 }
 
-const _GW_PORT = Number(process.env.OPENCLAW_GATEWAY_PORT) || 18789;
-
-async function _loopback(path, body, extraHeaders = {}) {
-  const token = process.env.OPENCLAW_GATEWAY_TOKEN ?? "";
-  try {
-    await fetch(`http://127.0.0.1:${_GW_PORT}${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...extraHeaders },
-      body: JSON.stringify(body ?? {}),
-      signal: AbortSignal.timeout(8000),
-    });
-  } catch { /* best-effort fire-and-forget */ }
-}
-
-export function registerBudgetRoutes(api, { getBroadcast, openStore: openStoreFn = openStore, onFlowResume } = {}) {
-  // onFlowResume({flowId, nodeId, decision}) resumes a flow-bound approval
-  // in-process (routes/operator-resume.js, injected by index.js) — no HTTP
-  // loopback. Absent (tests), per-node resume is skipped but the decision
-  // still commits and broadcasts.
+export function registerBudgetRoutes(api, { getBroadcast, openStore: openStoreFn = openStore, onFlowResume, onStartGateApproved } = {}) {
+  // Injected by index.js: onFlowResume({flowId, nodeId, decision}) resumes a
+  // flow-bound approval, onStartGateApproved({pipelineId, args, via,
+  // parentSessionKey}) starts the gated pipeline. Absent (tests) the decision
+  // still commits and broadcasts — only the follow-through is skipped.
   const { emit } = createEmitter({ getBroadcast, logger: api.logger });
+
   let runtimeDbPath = runtimeSibling(DB_PATH);
   let client;
   let runtimeClient;
@@ -167,23 +154,25 @@ export function registerBudgetRoutes(api, { getBroadcast, openStore: openStoreFn
         });
         for (const row of decided) {
           if (row.flow_id) {
-            // In-process resume (routes/operator-resume.js). The start-gate
-            // branch below still loops back: elevation needs gateway scope.
             if (onFlowResume) {
               try { await onFlowResume({ flowId: row.flow_id, nodeId: row.node, decision }); } catch {}
             }
             api.logger.info(`[manifold/budget] ${decision} per-node — resuming flow=${String(row.flow_id).slice(0,8)} node=${row.node}`);
           } else if (decision === "approve" && row.pipeline_id) {
-            _loopback(
-              "/manifold/_elev/start",
-              {
-                pipelineId: row.pipeline_id,
-                args: row.pipeline_args ? JSON.parse(row.pipeline_args) : {},
-                via: "approval",
-                ...(row.enqueuer_session_key ? { parentSessionKey: row.enqueuer_session_key } : {}),
-              },
-              { "x-skip-gate": "1" }
-            );
+            if (onStartGateApproved) {
+              try {
+                await onStartGateApproved({
+                  pipelineId: row.pipeline_id,
+                  args: row.pipeline_args ? JSON.parse(row.pipeline_args) : {},
+                  via: "approval",
+                  parentSessionKey: row.enqueuer_session_key ?? null,
+                });
+              } catch (err) {
+                api.logger.warn(`[manifold/budget] start-gate fire failed: ${err?.message ?? err}`);
+              }
+            } else {
+              api.logger.warn(`[manifold/budget] start-gate approval for ${row.pipeline_id} skipped: no start handler bound`);
+            }
             api.logger.info(`[manifold/budget] approve start-gate — firing pipeline=${row.pipeline_id}`);
           }
         }
@@ -272,7 +261,7 @@ export function registerBudgetRoutes(api, { getBroadcast, openStore: openStoreFn
 
   api.registerHttpRoute({
     path: "/manifold/budget/items",
-    auth: "gateway",
+    auth: "plugin",
     match: "exact",
     handler: async (req, res) => {
       if (req.method !== "POST") { res.statusCode = 405; res.end("method not allowed"); return true; }

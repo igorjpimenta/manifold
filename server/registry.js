@@ -1,13 +1,10 @@
-// The HTTP route registry the route modules already speak: route modules
-// call `api.registerHttpRoute({ path, auth, match, handler })` where
-// handler(req, res) ends the response and returns true — the same method
-// the gateway supplies, so `manifold serve` mounts identical handlers.
-// `auth` is ignored here: every handler guards itself with the shared
-// MANIFOLD_BEARER (routes/bearer-auth.js) and the server binds loopback.
-// Host/Origin is checked here, once, before the route table — per-route
-// bearer checks cannot see a rebinding attempt that never reaches them
-// (see local-request.js).
+// Route modules call `api.registerHttpRoute({ path, auth, match, handler })`
+// and their handler(req, res) ends the response and returns true. The bearer
+// is checked before the handler: `auth` must be "plugin" (MANIFOLD_BEARER,
+// fail-closed when unset) or registration throws. Host/Origin runs ahead of
+// that compare so a rebinding attempt never reaches it (local-request.js).
 
+import { authorizeBearerRequest, sendUnauthorized } from "../routes/bearer-auth.js";
 import { isLocalRequest } from "./local-request.js";
 
 export function createRouteRegistry({ logger = console, boundHost = null } = {}) {
@@ -17,7 +14,11 @@ export function createRouteRegistry({ logger = console, boundHost = null } = {})
     if (!spec?.path || typeof spec.handler !== "function") {
       throw new Error("registerHttpRoute: path and handler are required");
     }
-    routes.push({ auth: "plugin", match: "exact", ...spec });
+    const route = { auth: "plugin", match: "exact", ...spec };
+    if (route.auth !== "plugin") {
+      throw new Error(`registerHttpRoute: unsupported auth "${route.auth}" for ${route.path}`);
+    }
+    routes.push(route);
   }
 
   function find(pathname) {
@@ -45,6 +46,8 @@ export function createRouteRegistry({ logger = console, boundHost = null } = {})
       return;
     }
     try {
+      const authz = authorizeBearerRequest(req, { logger });
+      if (!authz.ok) { sendUnauthorized(res, authz.reason); return; }
       const handled = await route.handler(req, res);
       if (handled !== true && !res.writableEnded) res.end();
     } catch (err) {
