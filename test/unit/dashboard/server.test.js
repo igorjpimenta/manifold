@@ -19,6 +19,7 @@ const LIST_ROW = {
   lastStep: "N1",
   revision: 3,
   statusReason: null,
+  waitJson: { kind: "child-dispatch", nodeId: "N1" },
   createdAtMs: 1_700_000_000_000,
   updatedAtMs: 1_700_000_001_000,
   endedAtMs: null,
@@ -153,6 +154,7 @@ describe("dashboard/server.js — direct store reads (no gateway)", () => {
     // The SPA reads currentStep everywhere; summary rows must alias it.
     assert.equal(body[0].currentStep, "N1");
     assert.equal(body[0].revision, 3);
+    assert.equal(body[0].waitKind, "child-dispatch");
   });
 
   test("GET /api/runs/:id returns full run with errorEntries", async () => {

@@ -572,6 +572,7 @@ async function _createRunStoreImpl({ logger, dbPath = defaultDbPath() } = {}) {
         lastStep:       flowRuns.lastStep,
         revision:       flowRuns.revision,
         statusReason:   flowRuns.statusReason,
+        waitJson:       flowRuns.waitJson,
         createdAtMs:    flowRuns.createdAt,
         updatedAtMs:    flowRuns.updatedAt,
         endedAtMs:      flowRuns.endedAt,
@@ -586,7 +587,14 @@ async function _createRunStoreImpl({ logger, dbPath = defaultDbPath() } = {}) {
         if (row.displayMetrics != null) {
           try { metrics = JSON.parse(row.displayMetrics); } catch {}
         }
-        return { ...row, displayMetrics: metrics };
+        // wait_json is a TEXT column; the summary APIs (waitKind, the
+        // home wait column, search's waitJson.reason/hint) need the
+        // decoded object, not the raw string.
+        let wait = null;
+        if (row.waitJson != null) {
+          try { wait = JSON.parse(row.waitJson); } catch {}
+        }
+        return { ...row, waitJson: wait, displayMetrics: metrics };
       });
     },
 
