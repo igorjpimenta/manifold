@@ -1,10 +1,8 @@
 // Route modules call `api.registerHttpRoute({ path, auth, match, handler })`
-// and their handler(req, res) ends the response and returns true.
-//
-// `auth` is enforced before the handler: it must be "plugin" (the operator
-// bearer, read per request, fail-closed when unset) or registration throws.
-// Host/Origin runs ahead of the bearer compare so a rebinding attempt never
-// reaches it (see local-request.js).
+// and their handler(req, res) ends the response and returns true. The bearer
+// is checked before the handler: `auth` must be "plugin" (MANIFOLD_BEARER,
+// fail-closed when unset) or registration throws. Host/Origin runs ahead of
+// that compare so a rebinding attempt never reaches it (local-request.js).
 
 import { authorizeBearerRequest, sendUnauthorized } from "../routes/bearer-auth.js";
 import { isLocalRequest } from "./local-request.js";

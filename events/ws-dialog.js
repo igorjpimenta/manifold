@@ -15,7 +15,6 @@
 // the query string because WebSocket clients cannot set headers).
 // Bearer secrets travel in URLs: prefer wss:// and note proxy access logs.
 //
-// The turn is injected runTurn — the same discuss turn the HTTP route runs.
 // No pending files: discussStore's turn_status is the live record.
 import http from "node:http";
 import crypto from "node:crypto";
