@@ -105,6 +105,28 @@ describe("adapter registration", () => {
     assert.equal(JSON.parse(res.body).ok, true);
     assert.match(JSON.parse(res.body).runId, /^mf-run-/, "the adapter maps the gateway runId to a core handle");
   });
+
+  it("hands the turn's toolResult back to core over the gateway-scoped route", async () => {
+    const { api, routes } = makeApi();
+    const session = "agent:a:manifold:abcdef01-n";
+    api.runtime.subagent.run = async () => {
+      const written = createMockRes();
+      await routeAt(routes, "/api/manifold/turn").handler(
+        fakeReq({
+          authorization: `Bearer ${process.env.MANIFOLD_TURN_TOKEN}`,
+          body: { kind: "tool-result", session, payload: { score: 84 } },
+        }),
+        written,
+      );
+      assert.equal(written.statusCode, 200);
+      return { runId: "mf-run-1" };
+    };
+    entry.register(api);
+    const res = createMockRes();
+    await routeAt(routes, "/api/manifold/_elev/turn").handler(fakeReq({ body: { session, message: "hi", agentId: "a" } }), res);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(JSON.parse(res.body).toolResult, { kind: "tool-result", payload: { score: 84 } });
+  });
 });
 
 describe("session-id bridge", () => {
