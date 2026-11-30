@@ -109,35 +109,27 @@ failure_node)`; UPSERT semantics on re-records (see
 `failure-store.js:215-235`).
 
 ```bash
-# Open rows (default: not resolved, not ignored)
+# Open rows (default: not resolved)
 curl -H "Authorization: Bearer $MANIFOLD_BEARER" \
   http://127.0.0.1:44301/manifold/failures
 
-# Include resolved + ignored — what Inbox clients fetch in one shot
+# Include resolved — what Inbox clients fetch in one shot
 curl -H "Authorization: Bearer $MANIFOLD_BEARER" \
-  'http://127.0.0.1:44301/manifold/failures?resolved=all&ignored=all&limit=200'
+  'http://127.0.0.1:44301/manifold/failures?resolved=all&limit=200'
 ```
 
-Each row carries an `available_actions[]` array — descriptor list of
-operator actions Inbox clients render (kind / label / icon / tint /
-destructive). Framework defaults always present; pipeline-declared
-actions opt in via the `recoveryActions` map (see [Pipeline schema](pipelines.md#pipeline-schema-canonical)).
+Each row carries a `recovery_hint` — `retry-step` for an ordinary throw,
+`investigate` when a pipeline-authored `error_type` or an engine verdict
+routed it. Computed at read time by `classifyRecoveryHint`, never stored.
 
-**Action dispatch endpoints** (engine API, port 44301):
+**Recovery endpoint** (engine API, port 44301) — `retry` is the only
+dispatch route, and it carries the caller stamp like every other
+operator write:
 
 ```bash
-# Generic dispatch — for any kind the row's available_actions exposes.
-# Includes pipeline-declared kinds (e.g. `skip`) and any future custom
-# kinds without code changes here.
 curl -X POST -H "Authorization: Bearer $MANIFOLD_BEARER" -H "Content-Type: application/json" \
-  -d '{"via":"app"}' \
-  http://127.0.0.1:44301/manifold/failures/<id>/action/<kind>
-
-# Framework-default routes — same semantics, dedicated URLs:
-curl -X POST .../manifold/failures/<id>/retry      # surgical branch retry
-curl -X POST .../manifold/failures/<id>/ignore     # snooze
-curl -X POST .../manifold/failures/<id>/unignore   # restore
-curl -X POST .../manifold/failures/<id>/skip       # dedicated URL for the skip action
+  -d '{"via":"app","session":"<caller session>","agentId":"<caller agent>"}' \
+  http://127.0.0.1:44301/manifold/failures/<id>/retry
 ```
 
 `/retry` walks the failure's own flow (a top-level flow, OR a `subflow`
