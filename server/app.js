@@ -396,7 +396,11 @@ export function createManifoldApp({ host, config = {} } = {}) {
 
   if (dashboardEnabled) {
     const dashboardStore = readStore;
-    const dashboardBus = createEventBus({ store: dashboardStore, nodeExecutionsStore, logger });
+    // History must live in the same runtime DB as the run rows; the default
+    // (~/.openclaw/runtime.sqlite) is wrong whenever MANIFOLD_DATA_DIR or a
+    // harness override relocates the store, leaving getEventsFor() reading a
+    // different file than the one flow_events rows were written to.
+    const dashboardBus = createEventBus({ store: dashboardStore, nodeExecutionsStore, logger, dbPath: runtimeDbPath });
     dashboardBusRef = dashboardBus;
     pipelinesWatcher.onReload((info) => { publishCatalogChanged(info).catch(() => {}); });
     const dashboardServer = createDashboardServer({
