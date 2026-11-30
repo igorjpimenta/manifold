@@ -587,9 +587,7 @@ async function _createRunStoreImpl({ logger, dbPath = defaultDbPath() } = {}) {
         if (row.displayMetrics != null) {
           try { metrics = JSON.parse(row.displayMetrics); } catch {}
         }
-        // wait_json is a TEXT column; the summary APIs (waitKind, the
-        // home wait column, search's waitJson.reason/hint) need the
-        // decoded object, not the raw string.
+        // TEXT column; decode for waitKind and search's waitJson fields.
         let wait = null;
         if (row.waitJson != null) {
           try { wait = JSON.parse(row.waitJson); } catch {}

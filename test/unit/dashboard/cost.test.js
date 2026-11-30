@@ -710,10 +710,6 @@ describe("costForAllPipelines — active-in-window gate (sinceMs)", () => {
   });
 });
 
-// ─── SPA contract aliases ────────────────────────────────────────────────────
-// The dashboard SPA reads PipelineCost.perDay / .perRun and the rich
-// AllPipelinesCost fields; the legacy byDay/byRun/total names stay for the
-// other readers. These guard the two shapes from drifting apart again.
 
 describe("SPA cost contract", () => {
   test("costForPipeline exposes perDay/perRun aliases alongside byDay/byRun", async () => {

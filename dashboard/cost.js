@@ -127,10 +127,8 @@ export async function costForRun(flowId, { sinceMs = null, untilMs = null, _dbPa
 //     costPerSuccessPrior, byModel, byNode, byDay, perDay, since, until,
 //     byRun, perRun }
 //
-// byRun: [{ flowId, status, createdAt, total, byNode }] sorted by createdAt desc
-// perRun: the SPA's alias of byRun — [{ flowId, status, updatedAt, cost }]
-// byDay: [{ day, total, runs, ms, p50Cost, p50Ms, p95Ms }] sorted by day
-// perDay: the SPA's alias of byDay — [{ day, cost, runs, ms, p50Cost, p50Ms, p95Ms }]
+// byRun / perRun: [{ flowId, status, createdAt|updatedAt, total|cost, byNode }]
+// byDay / perDay: [{ day, total|cost, runs, ms, p50Cost, p50Ms, p95Ms }] sorted by day
 // byNode: pipeline-wide per-node { cost, calls, p50Ms, p95Ms, meanMs, p50Cost, p95Cost, perDay }
 //
 // *Ms fields (byNode[x].p50Ms/p95Ms/meanMs, perDay[].p50Ms) come from
@@ -373,14 +371,10 @@ async function aggregatePipelineCost(client, pipelineId, flowIds, mine, sinceMs,
     })
     .sort((a, b) => a.day.localeCompare(b.day));
 
-  // Pool every timed execution so the caller can roll percentiles up across
-  // pipelines; per-node percentiles cannot be averaged into a pipeline-wide
-  // one, so the raw samples travel with the summary.
+  // Raw samples, not percentiles: percentiles of percentiles are invalid.
   const msSamples = [];
   for (const acc of nodeTimingAcc.values()) msSamples.push(...acc.durations);
 
-  // The SPA's PipelineCost contract names the same rollups perDay/perRun
-  // with cost (not total) fields; byDay/byRun stay for the existing readers.
   const perDay = byDay.map((d) => ({
     day: d.day, cost: d.total, runs: d.runs, ms: d.ms,
     p50Cost: d.p50Cost, p50Ms: d.p50Ms, p95Ms: d.p95Ms,
@@ -422,13 +416,8 @@ async function aggregatePipelineCost(client, pipelineId, flowIds, mine, sinceMs,
 // Returns:
 //   { sinceMs, untilMs, total, pipelines }
 //
-// pipeline entry carries the legacy summary fields (total, runCount,
-// succeededToday, failedToday, costToday) alongside the richer per-run view
-// the SPA consumes (runs, succeeded, costPerSuccess, meanCost, p50/p95 cost
-// and ms, lastUpdatedAt, perDay[{day,cost,runs,ms,p50Cost,p50Ms,p95Ms}]).
-// total mirrors the same fields at portfolio scope. The rich half is built
-// from costForPipeline so its window gating and percentile method match the
-// per-pipeline detail page exactly.
+// pipeline entry: legacy total/runCount/succeededToday/failedToday/costToday
+// plus runs/succeeded/costPerSuccess/meanCost/p50Cost/p95Cost/*Ms/lastUpdatedAt/perDay.
 export async function costForAllPipelines(runs, { sinceMs = null, untilMs = null, _dbPath = null } = {}) {
   const resolvedUntil = untilMs ?? (sinceMs ? Date.now() : null);
 
@@ -452,8 +441,7 @@ export async function costForAllPipelines(runs, { sinceMs = null, untilMs = null
 
   const dbPath = _dbPath ?? defaultDbPath();
   if (!existsSync(dbPath)) {
-    // DB absent: still return pipeline entries derived purely from the runs
-    // list, all with zero cost (active-in-window gate still applies).
+    // DB absent: entries still appear, all with zero cost.
     return _buildPipelineResult(runs, flowToPipeline, new Map(), sinceMs, resolvedUntil, null);
   }
 
@@ -494,9 +482,7 @@ function emptyTotal() {
   };
 }
 
-// Build the legacy per-pipeline rollup, then (when a DB is available) overlay
-// the rich fields from costForPipeline. dbPath === null means no cost DB, so
-// the rich fields stay null/empty rather than querying the default DB.
+// dbPath === null means no cost DB; rich fields stay empty.
 async function _buildPipelineResult(runs, flowToPipeline, dbFlowCost, sinceMs, untilMs, dbPath) {
   // Today boundary for succeededToday / failedToday / costToday.
   const todayStart = (() => {
@@ -539,13 +525,11 @@ async function _buildPipelineResult(runs, flowToPipeline, dbFlowCost, sinceMs, u
 
   const pipelines = Array.from(byPipeline.values()).map((acc) => ({
     pipelineId: acc.pipelineId,
-    // legacy summary fields
     total: acc.total,
     runCount: acc.runCount,
     succeededToday: acc.succeededToday,
     failedToday: acc.failedToday,
     costToday: acc.costToday,
-    // rich fields (overlaid below when the cost DB is readable)
     runs: acc.runCount,
     succeeded: acc.succeeded,
     costPerSuccess: acc.succeeded > 0 ? acc.total / acc.succeeded : null,
@@ -577,9 +561,7 @@ async function _buildPipelineResult(runs, flowToPipeline, dbFlowCost, sinceMs, u
   return _enrichPipelineResult({ sinceMs, untilMs, pipelines }, runs, dbPath);
 }
 
-// One costForPipeline pass per pipeline fills the rich fields; the portfolio
-// totals are pooled from the run-level cost samples and raw execution
-// timings those passes return.
+// One costForPipeline pass per pipeline; portfolio totals pool its samples.
 async function _enrichPipelineResult(base, runs, dbPath) {
   const allRunCosts = [];
   const runCostsByDay = new Map();

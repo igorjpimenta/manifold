@@ -174,10 +174,7 @@ export function createDashboardServer({ writeStore, readStore, failureStore, dis
     } catch { return new Map(); }
   }
 
-  // Subflow rows for a flow, keyed by group then subflow key — the shape
-  // SubflowsCard consumes ({[groupId]: {[subflowKey]: SubflowData}}). The
-  // legacy errors column is stripped; failure history travels as
-  // errorEntries instead.
+  // {[groupId]: {[subflowKey]: SubflowData}}; legacy errors column dropped.
   async function fetchSubflows(flowId) {
     try {
       const grouped = await getAllSubflowGroups({

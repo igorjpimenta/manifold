@@ -151,7 +151,6 @@ describe("dashboard/server.js — direct store reads (no gateway)", () => {
     assert.equal(body[0].flowId, FLOW_ID);
     assert.equal(body[0].errorsCount, 1);
     assert.equal(body[0].lastStep, "N1");
-    // The SPA reads currentStep everywhere; summary rows must alias it.
     assert.equal(body[0].currentStep, "N1");
     assert.equal(body[0].revision, 3);
     assert.equal(body[0].waitKind, "child-dispatch");
@@ -177,7 +176,6 @@ describe("dashboard/server.js — direct store reads (no gateway)", () => {
   test("GET /api/runs/:id/subflows returns the group→subflow map", async () => {
     const { status, body } = await get(`/api/runs/${FLOW_ID}/subflows`);
     assert.equal(status, 200);
-    // {[groupId]: {[subflowKey]: SubflowData}} — the shape SubflowsCard reads.
     assert.equal(typeof body, "object");
     assert.equal(Array.isArray(body), false);
     for (const group of Object.values(body)) {
