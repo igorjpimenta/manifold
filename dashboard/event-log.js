@@ -49,12 +49,6 @@ async function openEventsDb(dbPath, logger) {
 
 const RING_CAP = 256;
 
-const LEGACY_EVENT_KINDS = {
-  flow_created: "run.created",
-  flow_changed: "run.updated",
-  flow_ended:   "run.ended",
-};
-
 const INSERT_SQL = `INSERT OR IGNORE INTO flow_events (id, flow_id, event_type, prev_step, curr_step, prev_status, curr_status, wait_kind, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 export function createEventBus({ store, nodeExecutionsStore, logger, dbPath = DEFAULT_EVENTS_DB_PATH }) {
@@ -242,10 +236,7 @@ export function createEventBus({ store, nodeExecutionsStore, logger, dbPath = DE
           args: [flowId],
         });
         return rows.map((r) => ({
-          // Rows written before the flow_* → run.* rename still sit in the
-          // table; translate them so replay renders the same body the live
-          // stream does instead of falling through the UI's switch.
-          kind: LEGACY_EVENT_KINDS[r.event_type] ?? r.event_type,
+          kind: r.event_type,
           flowId: r.flow_id,
           at: r.occurred_at,
           prevStep: r.prev_step ?? undefined,

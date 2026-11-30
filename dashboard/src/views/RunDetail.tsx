@@ -86,16 +86,6 @@ export function RunDetail({ flowId }: { flowId: string }) {
     );
   }
 
-  // Older manifold backends return createdAt/updatedAt null on the full-run
-  // payload even though the event stream carries timestamps. Fall back to
-  // the event bounds so the metadata row is never blank against those
-  // servers (the event list is newest-first, so bounds are order-independent).
-  const eventTimes = events
-    .map((e) => e.at)
-    .filter((t): t is number => typeof t === "number");
-  const createdAt = run.createdAt ?? (eventTimes.length ? Math.min(...eventTimes) : null);
-  const updatedAt = run.updatedAt ?? (eventTimes.length ? Math.max(...eventTimes) : null);
-
   return (
     <>
       <a href="#/" className="text-fg-dim">← runs</a>
@@ -120,7 +110,7 @@ export function RunDetail({ flowId }: { flowId: string }) {
             {run.pipelineId && <CopyButton value={run.pipelineId} label="copy pipelineId" className="ml-2" />}
           </dd>
           <dt className="text-fg-dim">status</dt><dd><StatusBadge status={run.status} /></dd>
-          <dt className="text-fg-dim">current step</dt><dd className="font-mono">{run.currentStep ?? run.lastStep ?? "?"}</dd>
+          <dt className="text-fg-dim">current step</dt><dd className="font-mono">{run.currentStep ?? "?"}</dd>
           <dt className="text-fg-dim">revision</dt><dd className="font-mono text-fg-dim">{run.revision}</dd>
           <dt className="text-fg-dim">runId</dt>
           <dd className="font-mono text-fg-dim text-xs break-all">
@@ -138,8 +128,8 @@ export function RunDetail({ flowId }: { flowId: string }) {
               </dd>
             </>
           )}
-          <dt className="text-fg-dim">created</dt><dd className="text-fg-dim">{formatTime(createdAt)}</dd>
-          <dt className="text-fg-dim">updated</dt><dd className="text-fg-dim">{formatTime(updatedAt)}</dd>
+          <dt className="text-fg-dim">created</dt><dd className="text-fg-dim">{formatTime(run.createdAt)}</dd>
+          <dt className="text-fg-dim">updated</dt><dd className="text-fg-dim">{formatTime(run.updatedAt)}</dd>
           {run.endedAt && <><dt className="text-fg-dim">ended</dt><dd className="text-fg-dim">{formatTime(run.endedAt)}</dd></>}
         </dl>
       </Card>
@@ -175,7 +165,7 @@ export function RunDetail({ flowId }: { flowId: string }) {
       <Card>
         <CardHeader>
           <CardTitle>graph</CardTitle>
-          <span className="text-fg-dim font-mono text-xs">current: {run.currentStep ?? run.lastStep ?? "?"}</span>
+          <span className="text-fg-dim font-mono text-xs">current: {run.currentStep ?? "?"}</span>
         </CardHeader>
         {pipeline && <GraphView pipeline={pipeline} run={run} tree={tree} />}
         <PathTrail history={tree?.map((i) => i.nodeId)} />
@@ -242,8 +232,8 @@ export function RunDetail({ flowId }: { flowId: string }) {
 
 function formatEventBody(evt: LiveEvent): string {
   switch (evt.kind) {
-    case "run.created":   return `created at ${evt.currentStep ?? evt.lastStep ?? "?"}${evt.status ? ` (${evt.status})` : ""}`;
-    case "run.ended": return `terminated${evt.status ? ` (${evt.status})` : ""}`;
+    case "run.created":   return `created at ${evt.currentStep ?? "?"} (${evt.status})`;
+    case "run.ended": return `terminated (${evt.status})`;
     case "run.updated": {
       const step = evt.prevStep !== evt.currStep ? `step ${evt.prevStep ?? "?"} → ${evt.currStep ?? "?"}` : `rev ${evt.revision ?? "?"}`;
       const status = evt.prevStatus !== evt.currStatus ? ` · ${evt.prevStatus} → ${evt.currStatus}` : "";
