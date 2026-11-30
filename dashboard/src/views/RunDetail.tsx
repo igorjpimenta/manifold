@@ -242,8 +242,8 @@ export function RunDetail({ flowId }: { flowId: string }) {
 
 function formatEventBody(evt: LiveEvent): string {
   switch (evt.kind) {
-    case "run.created":   return `created at ${evt.currentStep ?? evt.lastStep ?? "?"} (${evt.status})`;
-    case "run.ended": return `terminated (${evt.status})`;
+    case "run.created":   return `created at ${evt.currentStep ?? evt.lastStep ?? "?"}${evt.status ? ` (${evt.status})` : ""}`;
+    case "run.ended": return `terminated${evt.status ? ` (${evt.status})` : ""}`;
     case "run.updated": {
       const step = evt.prevStep !== evt.currStep ? `step ${evt.prevStep ?? "?"} → ${evt.currStep ?? "?"}` : `rev ${evt.revision ?? "?"}`;
       const status = evt.prevStatus !== evt.currStatus ? ` · ${evt.prevStatus} → ${evt.currStatus}` : "";
