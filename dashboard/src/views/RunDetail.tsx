@@ -86,6 +86,16 @@ export function RunDetail({ flowId }: { flowId: string }) {
     );
   }
 
+  // Older manifold backends return createdAt/updatedAt null on the full-run
+  // payload even though the event stream carries timestamps. Fall back to
+  // the event bounds so the metadata row is never blank against those
+  // servers (the event list is newest-first, so bounds are order-independent).
+  const eventTimes = events
+    .map((e) => e.at)
+    .filter((t): t is number => typeof t === "number");
+  const createdAt = run.createdAt ?? (eventTimes.length ? Math.min(...eventTimes) : null);
+  const updatedAt = run.updatedAt ?? (eventTimes.length ? Math.max(...eventTimes) : null);
+
   return (
     <>
       <a href="#/" className="text-fg-dim">← runs</a>
@@ -128,8 +138,8 @@ export function RunDetail({ flowId }: { flowId: string }) {
               </dd>
             </>
           )}
-          <dt className="text-fg-dim">created</dt><dd className="text-fg-dim">{formatTime(run.createdAt)}</dd>
-          <dt className="text-fg-dim">updated</dt><dd className="text-fg-dim">{formatTime(run.updatedAt)}</dd>
+          <dt className="text-fg-dim">created</dt><dd className="text-fg-dim">{formatTime(createdAt)}</dd>
+          <dt className="text-fg-dim">updated</dt><dd className="text-fg-dim">{formatTime(updatedAt)}</dd>
           {run.endedAt && <><dt className="text-fg-dim">ended</dt><dd className="text-fg-dim">{formatTime(run.endedAt)}</dd></>}
         </dl>
       </Card>
