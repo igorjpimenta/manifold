@@ -358,7 +358,8 @@ export function createManifoldApp({ host, config = {} } = {}) {
 
   if (dashboardEnabled) {
     const dashboardStore = readStore;
-    const dashboardBus = createEventBus({ store: dashboardStore, nodeExecutionsStore, logger });
+    // Same DB as the run rows; the default would read a different file.
+    const dashboardBus = createEventBus({ store: dashboardStore, nodeExecutionsStore, logger, dbPath: runtimeDbPath });
     dashboardBusRef = dashboardBus;
     pipelinesWatcher.onReload((info) => { publishCatalogChanged(info).catch(() => {}); });
     const dashboardServer = createDashboardServer({

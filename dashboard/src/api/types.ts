@@ -369,19 +369,35 @@ export interface SearchResponse {
   truncated: boolean;
 }
 
-export interface RunCostNodeEntry {
-  cost: number;
-  durationMs: number;
+export interface RunCostModelEntry {
+  total: number;
   calls: number;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+export interface RunCostNodeEntry {
+  total: number;
+  calls: number;
+  items: Record<string, { total: number; calls: number }>;
+}
+
+export interface RunCostSessionEntry {
+  total: number;
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  model: string;
+  agentId: string | null;
 }
 
 export interface RunCost {
   flowId: string;
   total: number;
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
-  byModel: Record<string, number>;
+  byModel: Record<string, RunCostModelEntry>;
   byNode: Record<string, RunCostNodeEntry>;
-  bySession: { session: string; agent: string; nodeId: string; itemKey: string | null; models: string[]; total: number; turns: number; durationMs: number }[];
+  bySession: Record<string, RunCostSessionEntry>;
 }
 
 export interface PipelineCostNodeEntry {

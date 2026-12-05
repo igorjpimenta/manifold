@@ -440,7 +440,9 @@ function summariseForChart(r) {
   return {
     flowId: r.flowId,
     status: r.status,
+    currentStep: r.currentStep ?? r.lastStep ?? null,
     lastStep: r.lastStep,
+    updatedAt: r.updatedAt,
     createdAt: r.createdAt,
     endedAt: r.endedAt,
     durationMs: durationMs(r),
@@ -470,6 +472,7 @@ export function computeNodeStats(runs, pipelineId, nodeId, errorsByFlow = null, 
     touched.push({
       flowId: r.flowId,
       status: r.status,
+      currentStep: r.currentStep ?? r.lastStep ?? null,
       lastStep: r.lastStep,
       updatedAt: r.updatedAt,
       revision: r.revision,

@@ -14,7 +14,9 @@ const LIST_ROW = {
   pipelineId: "pipe1",
   status: "running",
   lastStep: "N1",
+  revision: 3,
   statusReason: null,
+  waitJson: { kind: "child-dispatch", nodeId: "N1" },
   createdAtMs: 1_700_000_000_000,
   updatedAtMs: 1_700_000_001_000,
   endedAtMs: null,
@@ -146,6 +148,9 @@ describe("dashboard/server.js — direct store reads (no gateway)", () => {
     assert.equal(body[0].flowId, FLOW_ID);
     assert.equal(body[0].errorsCount, 1);
     assert.equal(body[0].lastStep, "N1");
+    assert.equal(body[0].currentStep, "N1");
+    assert.equal(body[0].revision, 3);
+    assert.equal(body[0].waitKind, "child-dispatch");
   });
 
   test("GET /api/lanes with no admission store answers an empty pool instead of failing", async () => {
@@ -163,6 +168,9 @@ describe("dashboard/server.js — direct store reads (no gateway)", () => {
     assert.equal(body.pipelineId, "pipe1");
     assert.equal(body.errorEntries.length, 1);
     assert.equal(body.errorEntries[0].message, "boom");
+    assert.equal(body.currentStep, "N1");
+    assert.equal(body.createdAt, 1_700_000_000_000);
+    assert.equal(body.updatedAt, 1_700_000_001_000);
   });
 
   test("GET /api/runs/:id 404s for unknown flow", async () => {
@@ -170,10 +178,15 @@ describe("dashboard/server.js — direct store reads (no gateway)", () => {
     assert.equal(status, 404);
   });
 
-  test("GET /api/runs/:id/subflows returns grouped envelope", async () => {
+  test("GET /api/runs/:id/subflows returns the group→subflow map", async () => {
     const { status, body } = await get(`/api/runs/${FLOW_ID}/subflows`);
     assert.equal(status, 200);
-    assert.ok(Array.isArray(body.subflows));
+    assert.equal(typeof body, "object");
+    assert.equal(Array.isArray(body), false);
+    for (const group of Object.values(body)) {
+      assert.equal(typeof group, "object");
+      assert.equal(Array.isArray(group), false);
+    }
   });
 
   test("GET /api/runs/:id/tree returns node rows", async () => {
@@ -210,6 +223,8 @@ describe("dashboard/server.js — direct store reads (no gateway)", () => {
     const { status, body } = await get("/api/search?q=pipe1");
     assert.equal(status, 200);
     assert.ok(Array.isArray(body.hits));
+    assert.equal(body.hits[0]?.currentStep, "N1");
+    assert.equal(body.hits[0]?.revision, 3);
   });
 
   test("GET /api/pipelines surfaces history-only ids from direct runs", async () => {
