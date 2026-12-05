@@ -1,16 +1,7 @@
-/**
- * Unit tests for routes/failures.js
- *
- * Verifies:
- *   - registerFailureRoutes registers exactly 2 routes at the right paths/auth/match.
- *   - Method guards fire before the bearer check.
- *   - Happy-path handler returns failure list JSON (bearer-authenticated).
- */
 import { test, mock, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { createMockApi, createMockRes, createMockReq } from "../../helpers/mock-api.js";
 
-// Route auth reads process.env.MANIFOLD_BEARER directly (routes/bearer-auth.js).
 const TEST_BEARER = "test-bearer-failures";
 const SAVED_BEARER = process.env.MANIFOLD_BEARER;
 process.env.MANIFOLD_BEARER = TEST_BEARER;
@@ -25,18 +16,14 @@ function authedReq(method, path) {
   return createMockReq(method, path, { authorization: `Bearer ${TEST_BEARER}` });
 }
 
-// ── fixtures ─────────────────────────────────────────────────────────────────
-
 function makeDeps(api, overrides = {}) {
   return {
     api,
     failureStore: { list: () => [], get: () => null },
-    invokeElevated: async () => ({}),
+    retryFailure: async () => ({ status: 500, body: { ok: false, code: "not_bound" } }),
     ...overrides,
   };
 }
-
-// ── registration tests ───────────────────────────────────────────────────────
 
 describe("registerFailureRoutes — registration", () => {
   test("registers exactly 2 routes", () => {
@@ -72,8 +59,6 @@ describe("registerFailureRoutes — registration", () => {
   });
 });
 
-// ── method-guard tests (fire before auth, no mock needed) ────────────────────
-
 describe("registerFailureRoutes — method guards", () => {
   test("list route: POST → 405", async () => {
     const { api, routes } = createMockApi();
@@ -94,8 +79,6 @@ describe("registerFailureRoutes — method guards", () => {
   });
 });
 
-// ── handler behaviour tests (auth mocked) ────────────────────────────────────
-
 describe("registerFailureRoutes — list handler", () => {
   test("returns {rows, count} with empty rows", async () => {
     const { api, routes } = createMockApi();
@@ -109,15 +92,11 @@ describe("registerFailureRoutes — list handler", () => {
     assert.equal(body.count, 0);
   });
 
-// ── retry handler: stamped identity forwarding ───────────────────────────────
-
 describe("registerFailureRoutes — retry handler", () => {
-  test("forwards stamped caller identity to _elev/retry-failure", async () => {
+  test("passes id + via to the retry work once the identity stamp is present", async () => {
     const { api, routes } = createMockApi();
-    const invokeElevated = mock.fn(async () => ({
-      status: 200, body: JSON.stringify({ ok: true }),
-    }));
-    registerFailureRoutes(makeDeps(api, { invokeElevated }));
+    const retryFailure = mock.fn(async () => ({ status: 200, body: { ok: true } }));
+    registerFailureRoutes(makeDeps(api, { retryFailure }));
     const { handler } = routes.find((r) => r.match === "prefix");
     const body = { via: "app", session: "agent:main:k1", agentId: "main" };
     const req = {
@@ -126,13 +105,27 @@ describe("registerFailureRoutes — retry handler", () => {
     };
     const res = createMockRes();
     await handler(req, res);
-    assert.equal(invokeElevated.mock.calls.length, 1);
-    const [path, payload] = invokeElevated.mock.calls[0].arguments;
-    assert.equal(path, "/manifold/_elev/retry-failure");
-    assert.equal(payload.id, "f1");
-    assert.equal(payload.session, "agent:main:k1");
-    assert.equal(payload.agentId, "main");
+    assert.equal(retryFailure.mock.calls.length, 1);
+    const [args] = retryFailure.mock.calls[0].arguments;
+    assert.equal(args.id, "f1");
+    assert.equal(args.via, "app");
     assert.equal(res.statusCode, 200);
+  });
+
+  test("unstamped call → 400 missing_identity, retry work never runs", async () => {
+    const { api, routes } = createMockApi();
+    const retryFailure = mock.fn(async () => ({ status: 200, body: { ok: true } }));
+    registerFailureRoutes(makeDeps(api, { retryFailure }));
+    const { handler } = routes.find((r) => r.match === "prefix");
+    const req = {
+      ...authedReq("POST", "/manifold/failures/f1/retry"),
+      [Symbol.asyncIterator]: async function* () { yield Buffer.from(JSON.stringify({ via: "app" })); },
+    };
+    const res = createMockRes();
+    await handler(req, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(JSON.parse(res.body).code, "missing_identity");
+    assert.equal(retryFailure.mock.calls.length, 0);
   });
 });
 

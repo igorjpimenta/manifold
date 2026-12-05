@@ -1,9 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  serve,
   resolveServeConfig,
   createHttpRunTurn,
-  createLocalElevation,
+  createHttpSessionId,
+  createHostSessions,
   localSessions,
   DEFAULT_API_PORT,
 } from "../../../server/serve.js";
@@ -46,11 +48,11 @@ describe("resolveServeConfig", () => {
     assert.equal(cfg.turnToken, "tok");
   });
 
-  it("falls back to MANIFOLD_BEARER for the turn token", () => {
+  it("turn token comes only from MANIFOLD_TURN_TOKEN, not from the bearer", () => {
     const cfg = resolveServeConfig({
       env: { MANIFOLD_DATA_DIR: "/tmp/manifold-cfg-test", MANIFOLD_BEARER: "shared" },
     });
-    assert.equal(cfg.turnToken, "shared");
+    assert.equal(cfg.turnToken, null);
   });
 });
 
@@ -78,6 +80,27 @@ describe("createHttpRunTurn", () => {
     assert.equal(JSON.parse(seen.init.body).flowId, "f1");
   });
 
+  it("carries the turn's toolResult through the bridge hop", async () => {
+    const toolResult = { kind: "tool-result", payload: { score: 84 } };
+    const runTurn = createHttpRunTurn({
+      url: "http://127.0.0.1:18789/api/manifold/turn",
+      token: "secret",
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, text: "", runId: "run-2", toolResult }) }),
+    });
+    const result = await runTurn({ flowId: "f1", text: "work" });
+    assert.deepEqual(result.toolResult, toolResult);
+  });
+
+  it("leaves toolResult null when the bridge sends none", async () => {
+    const runTurn = createHttpRunTurn({
+      url: "http://127.0.0.1:18789/api/manifold/turn",
+      token: "secret",
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, text: "hi", runId: "run-3" }) }),
+    });
+    const result = await runTurn({ flowId: "f1", text: "work" });
+    assert.equal(result.toolResult, null);
+  });
+
   it("throws with the bridge's error text on a failed turn", async () => {
     const runTurn = createHttpRunTurn({
       url: "http://127.0.0.1:18789/api/manifold/turn",
@@ -85,31 +108,6 @@ describe("createHttpRunTurn", () => {
       fetchImpl: async () => ({ ok: false, status: 502, json: async () => ({ ok: false, error: "agent exploded" }) }),
     });
     await assert.rejects(() => runTurn({ text: "x" }), /agent exploded/);
-  });
-});
-
-describe("createLocalElevation", () => {
-  it("fails closed when the shared bearer is unset", async () => {
-    const elevate = createLocalElevation({ port: 44301, host: "127.0.0.1", token: null });
-    const result = await elevate("/manifold/_elev/start", {});
-    assert.equal(result.ok, false);
-    assert.equal(result.status, 503);
-    assert.match(result.body, /no_bearer/);
-  });
-
-  it("loops back to this process with the bearer", async () => {
-    let seen;
-    const elevate = createLocalElevation({
-      port: 44301, host: "127.0.0.1", token: "shared",
-      fetchImpl: async (url, init) => {
-        seen = { url, init };
-        return { ok: true, status: 200, text: async () => '{"ok":true}' };
-      },
-    });
-    const result = await elevate("/manifold/_elev/start", { flowId: "f1" });
-    assert.equal(result.ok, true);
-    assert.equal(seen.url, "http://127.0.0.1:44301/manifold/_elev/start");
-    assert.equal(seen.init.headers.authorization, "Bearer shared");
   });
 });
 
@@ -126,5 +124,67 @@ describe("localSessions", () => {
     const sessions = localSessions();
     assert.equal(await sessions.resolveAgentEffectiveModelPrimary(null, "a"), null);
     assert.equal(sessions.isProviderCooldown("a", "anthropic"), false);
+  });
+});
+
+describe("createHttpSessionId", () => {
+  it("posts the coordinates to the harness bridge and passes its answer through", async () => {
+    let seen = null;
+    const mint = createHttpSessionId({
+      url: "http://127.0.0.1:18789/api/manifold/session",
+      token: "tok",
+      fetchImpl: async (url, init) => {
+        seen = { url, init };
+        return { ok: true, status: 200, json: async () => ({ ok: true, session: "agent:scorer:manifold:abcdef01-SCORE_LLM" }) };
+      },
+    });
+    const session = await mint({ agentId: "scorer", flowId: "abcdef01-0000", nodeId: "SCORE_LLM" });
+    assert.equal(session, "agent:scorer:manifold:abcdef01-SCORE_LLM");
+    assert.equal(seen.url, "http://127.0.0.1:18789/api/manifold/session");
+    assert.equal(seen.init.headers.authorization, "Bearer tok");
+    assert.deepEqual(JSON.parse(seen.init.body), { agentId: "scorer", flowId: "abcdef01-0000", nodeId: "SCORE_LLM" });
+  });
+
+  it("fails the dispatch instead of falling back on an invented id", async () => {
+    const mint = createHttpSessionId({
+      url: "http://127.0.0.1:18789/api/manifold/session",
+      fetchImpl: async () => ({ ok: false, status: 502, json: async () => ({ ok: false, error: "boom" }) }),
+    });
+    await assert.rejects(() => mint({ agentId: "a", flowId: "f", nodeId: "N" }), /gave no session for node "N": boom/);
+  });
+
+  it("treats a 200 with no session as a failure", async () => {
+    const mint = createHttpSessionId({
+      url: "http://127.0.0.1:18789/api/manifold/session",
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }),
+    });
+    await assert.rejects(() => mint({ agentId: "a", flowId: "f", nodeId: "N" }), /gave no session/);
+  });
+});
+
+describe("createHostSessions", () => {
+  it("mints dispatch ids through the bridge when the harness advertises one", async () => {
+    const sessions = createHostSessions({
+      sessionUrl: "http://127.0.0.1:18789/api/manifold/session",
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ session: "agent:a:manifold:abcdef01-N" }) }),
+    });
+    assert.equal(typeof sessions.newNodeSessionId, "function");
+    assert.equal(await sessions.newNodeSessionId({ agentId: "a", flowId: "abcdef01-x", nodeId: "N" }), "agent:a:manifold:abcdef01-N");
+  });
+
+  it("has no dispatch mint when no bridge is advertised — the node must declare its own", () => {
+    assert.equal(createHostSessions({}).newNodeSessionId, undefined);
+  });
+});
+
+describe("serve — boot guard", () => {
+  it("refuses to start without MANIFOLD_BEARER", async () => {
+    await assert.rejects(
+      () => serve({
+        env: { MANIFOLD_DATA_DIR: "/tmp/manifold-serve-guard-test" },
+        logger: { info() {}, warn() {}, error() {} },
+      }),
+      /MANIFOLD_BEARER is required/,
+    );
   });
 });

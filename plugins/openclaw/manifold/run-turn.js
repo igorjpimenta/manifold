@@ -1,11 +1,8 @@
-// run-turn.js — the openclaw side of an agent dispatch: one message→reply
-// round-trip against the gateway's agent runtime.
-//
-// Core owns the engine (nodes, edges, state, results); the harness owns the
-// agents. Everything harness-shaped lives here: the runtime call shape
-// (run/waitForRun/getSessionMessages), the gateway-readiness gate, and the
-// early exit against a delivered tool result. Core injects the resulting
-// function and only ever sees { text, runId, toolResult? }.
+// The openclaw side of an agent dispatch: one message→reply round-trip
+// against the gateway's agent runtime. Core injects the resulting function
+// and only ever sees { text, runId, toolResult? } — everything
+// harness-shaped (runtime call shape, readiness gate, tool-result early
+// exit) lives here.
 //
 // The readiness gate exists because the gateway refuses agent RPCs during
 // startup: for the first seconds after every start, agent.wait is refused
@@ -16,7 +13,6 @@
 // ordinary error; it is not retried.
 
 import { GatewayHandoffNeeded, isRequestScopedSubagentError, fetchSessionError } from "@igorjpimenta/manifold/errors";
-import { waitForToolResult } from "@igorjpimenta/manifold/tool-handoff";
 
 // A lapsed agent.wait window answers with the same bare "timeout" status a
 // timed-out run gets — waitForRun drops endedAt, so the two can't be told
@@ -25,17 +21,24 @@ import { waitForToolResult } from "@igorjpimenta/manifold/tool-handoff";
 // thing that settles the wait; the runtime's agents.defaults.timeoutSeconds
 // still bounds the run itself.
 const WAIT_UNTIL_RUN_ENDS_MS = 2_147_483_647;
+// A tool's POST trails the run's own end by milliseconds (the harness ends the
+// run at the call). Bounded so a text-only turn is not delayed beyond this.
+const TOOL_RESULT_GRACE_MS = 2_000;
+
+// This gateway lowercases session keys. Node ids arrive SCREAMING_CASE, so the
+// turn must address the runtime, the tool's ctx.sessionKey and the hand-off row
+// with the spelling the gateway will actually store; the hand-off stays
+// entirely inside the harness, and core only ever sees the returned toolResult.
+function gatewaySessionKey(session) {
+  return String(session ?? "").trim().toLowerCase();
+}
 
 const GATED_METHODS = ["run", "waitForRun", "getSessionMessages"];
 
-/**
- * Returns gate(rawRuntime) → a runtime whose run/waitForRun/getSessionMessages
- * wait for gateway readiness. Other members pass through to the raw runtime
- * unchanged; a missing runtime stays missing (null / undefined), so "no
- * runtime here" keeps its own handling downstream.
- */
+// Returns gate(rawRuntime) → a runtime whose run/waitForRun/getSessionMessages
+// wait for gateway readiness. Other members pass through unchanged; a missing
+// runtime stays missing so "no runtime here" keeps its own handling downstream.
 export function createGatewaySubagentGate({ whenGatewayReady } = {}) {
-  // One wrapper per raw runtime object, so repeated resolves don't allocate.
   const wrappers = new WeakMap();
 
   return function gate(raw) {
@@ -57,39 +60,33 @@ export function createGatewaySubagentGate({ whenGatewayReady } = {}) {
   };
 }
 
-/**
- * Builds the turn function core injects.
- *
- * `getRuntime` resolves the harness's agent runtime per call (it can
- * appear late — the gateway binds it during startup) and may return null.
- */
-export function createRunTurn({ getRuntime, whenGatewayReady = null, logger = null } = {}) {
+// Builds the turn function core injects. getRuntime resolves the harness's
+// agent runtime per call (it can appear late — the gateway binds it during
+// startup) and may return null.
+export function createRunTurn({ getRuntime, whenGatewayReady = null, logger = null, toolResults, toolResultGraceMs = TOOL_RESULT_GRACE_MS }) {
   const gate = createGatewaySubagentGate({ whenGatewayReady });
 
   async function runTurn({ session, message, skill, agentId }) {
+    const sessionKey = gatewaySessionKey(session);
+    const startedAt = Date.now();
     const runtime = gate(typeof getRuntime === "function" ? getRuntime() : getRuntime);
     if (!runtime?.run) throw new GatewayHandoffNeeded("agent runtime unavailable on this api instance");
     let runResult;
     try {
       // Adapter edge: the harness runtime names its own field `sessionKey`;
       // core passes its single `session` as that field.
-      runResult = await runtime.run({ sessionKey: session, message, skill, agentId });
+      runResult = await runtime.run({ sessionKey, message, skill, agentId });
     } catch (err) {
       if (isRequestScopedSubagentError(err)) throw new GatewayHandoffNeeded(err.message);
       throw err;
     }
-    // Race waitForRun against a tool-result poll (state/tool-handoff.js): an
-    // MCP deliver_result call for this session lands a row the waiter picks
-    // up — so a turn whose structured result already arrived finishes early
-    // instead of waiting out the model's own natural end. The row is read
-    // through the shared store, so the delivering side and this waiter may
-    // live in different processes.
-    //
-    // There is deliberately no manifold-side deadline here: a dispatched
-    // run can sit silently in the gateway's own lane queue
-    // (agents.defaults.maxConcurrent) for arbitrarily long, and neither
-    // silence nor wall-clock time there means the run is hung.
-    const toolWait = waitForToolResult(session);
+    // Race waitForRun against the session's tool result: a tool that already
+    // delivered finishes the turn early instead of waiting out the model's
+    // natural end. No manifold-side deadline: a dispatched run can sit
+    // silently in the gateway's own lane queue (agents.defaults.maxConcurrent)
+    // for arbitrarily long, and neither silence nor wall-clock time there
+    // means the run is hung.
+    const toolWait = toolResults.wait(sessionKey);
     let waitResult;
     try {
       waitResult = await Promise.race([
@@ -103,16 +100,17 @@ export function createRunTurn({ getRuntime, whenGatewayReady = null, logger = nu
     }
     toolWait.cancel();
     if (waitResult.status !== "ok") {
-      const errDetail = waitResult.error ?? (await fetchSessionError(session)) ?? "no error message";
+      const errDetail = waitResult.error ?? (await fetchSessionError(sessionKey)) ?? "no error message";
       throw new Error(`agent turn ${waitResult.status}: ${errDetail}`);
     }
-    // Tool already delivered everything apply() needs (state/tool-handoff.js's
-    // session-keyed row, written by the MCP deliver_result call) — skip
-    // fetching the model's own wrap-up reply, which is often just a
-    // "submitted" confirmation with nothing useful in it. output.text is
-    // only ever a fallback for apply()s that find no tool result.
-    if (waitResult.toolFired) {
+    // Tool already delivered everything apply() needs — skip fetching the
+    // model's own wrap-up reply, often just a "submitted" confirmation.
+    // output.text is only ever a fallback for apply()s with no tool result.
+    // A result stamped before this turn began belongs to a previous attempt
+    // and must not answer this one; fall through to the model's own reply.
+    if (waitResult.toolFired && (waitResult.toolRow?.updatedAt ?? 0) >= startedAt) {
       const toolRow = waitResult.toolRow ?? null;
+      if (toolRow) toolResults.clear(sessionKey);
       return {
         text: "",
         runId: runResult.runId,
@@ -123,7 +121,7 @@ export function createRunTurn({ getRuntime, whenGatewayReady = null, logger = nu
     }
     let msgsResult;
     try {
-      msgsResult = await runtime.getSessionMessages({ sessionKey: session, limit: 5 });
+      msgsResult = await runtime.getSessionMessages({ sessionKey, limit: 5 });
     } catch (err) {
       if (isRequestScopedSubagentError(err)) throw new GatewayHandoffNeeded(err.message);
       throw err;
@@ -141,6 +139,20 @@ export function createRunTurn({ getRuntime, whenGatewayReady = null, logger = nu
           .join("\n");
         if (text) { lastText = text; break; }
       }
+    }
+    // A tool call can land after the run's own end: the harness ends the run
+    // at the call and the tool's POST arrives milliseconds later, so a plain
+    // read here loses a result that was already on its way. Wait a bounded
+    // grace period for a row stamped at or after this turn's start — an older
+    // stamp belongs to a previous attempt and must not be resurrected.
+    const late = await toolResults.wait(sessionKey, { since: startedAt, timeoutMs: toolResultGraceMs }).promise;
+    if (late) {
+      toolResults.clear(sessionKey);
+      return {
+        text: "",
+        runId: runResult.runId,
+        toolResult: { kind: late.kind ?? null, payload: late.payload ?? null },
+      };
     }
     logger?.info?.(`manifold: agent turn ${runResult.runId} returned ${lastText.length} chars`);
     return { text: lastText, runId: runResult.runId };

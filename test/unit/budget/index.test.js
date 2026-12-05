@@ -1,18 +1,22 @@
-import { describe, it } from "node:test";
+import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 import { registerBudgetRoutes, openStore } from "../../../budget/index.js";
+import { createRouteRegistry } from "../../../server/registry.js";
 import { createRunStore } from "../../../state/run-store.js";
 import { todayLocal } from "../../../budget/lib.js";
 
-// registerBudgetRoutes's real store (openStore(), hitting ~/.openclaw/ops.sqlite)
-// is swapped for a fake via the `openStore` DI param — tests run without
-// touching real sqlite or the gateway's service-registration lifecycle.
+const TEST_BEARER = "test-bearer-budget";
+const SAVED_BEARER = process.env.MANIFOLD_BEARER;
+process.env.MANIFOLD_BEARER = TEST_BEARER;
+after(() => {
+  if (SAVED_BEARER === undefined) delete process.env.MANIFOLD_BEARER;
+  else process.env.MANIFOLD_BEARER = SAVED_BEARER;
+});
 
-// queue_items.flow_id/pipeline_id carry FKs to runtime parents; the
-  // fixture flows are real rows now, not just strings.
+
   async function seedFlow(dbPath, flowId, pipelineId = "p") {
     const store = createRunStore({ dbPath: `${dbPath}.runtime.sqlite` });
     await store.insert({ flowId, pipelineId, status: "running" });
@@ -48,11 +52,6 @@ describe("registerBudgetRoutes — isGateLocked awaits attachment without an ext
 
     registerBudgetRoutes(api, { openStore });
 
-    // A single call must just await attachment and return the real answer —
-    // no throw, no special "not ready" state the caller has to handle, even
-    // though registerService.start() is never invoked (matching the live
-    // orphaned-generation bug: a closure whose own start() never runs must
-    // still self-heal on demand).
     const locked = await api.runtime.approvalQueue.isGateLocked();
     assert.equal(locked, true);
     assert.equal(openStoreCalls, 1);
@@ -86,32 +85,30 @@ describe("registerBudgetRoutes — isGateLocked awaits attachment without an ext
 
     registerBudgetRoutes(api, { openStore });
 
-    // Must NOT silently resolve to false (which would let arbitrarily
-    // expensive nodes dispatch with zero budget control just because the
-    // store itself is broken) — a broken attach is a real failure, not a
-    // "not locked" answer.
     await assert.rejects(
       () => api.runtime.approvalQueue.isGateLocked(),
       /disk full/,
     );
   });
+
+  it("a gate_state read failure fails closed — the gate never reports unlocked on error", async () => {
+    const api = makeFakeApi();
+    const openStore = async () => ({
+      execute: async () => { throw new Error("db is corrupt"); },
+      close: () => {},
+    });
+
+    registerBudgetRoutes(api, { openStore });
+
+    assert.equal(await api.runtime.approvalQueue.isGateLocked(), true);
+  });
 });
 
-// Real sqlite, real (unmocked) openStore() — the seam every test above
-// deliberately bypasses via the openStore DI param. These exercise the
-// actual change this store's default openStore() made: getSharedDb(dbPath)
-// instead of a fresh openDb(dbPath) call, so a second registerBudgetRoutes
-// generation against the SAME dbPath (simulating a gateway plugin reload)
-// reuses the already-open, already-migrated connection instead of paying a
-// fresh connection-open + migration cost.
 describe("registerBudgetRoutes — real openStore(), connection reuse across generations", () => {
   function tmpDbPath() {
     return path.join(os.tmpdir(), `budget-index-test-${randomUUID()}.sqlite`);
   }
 
-  // Real openStore(), pinned to a tmp dbPath via the openStore DI param —
-  // still exercises the actual getSharedDb(dbPath) call inside openStore()
-  // itself, just without touching the real ~/.openclaw/ops.sqlite.
   function realOpenStoreAt(dbPath) {
     return () => openStore({ dbPath });
   }
@@ -121,9 +118,6 @@ describe("registerBudgetRoutes — real openStore(), connection reuse across gen
     const dbPath = tmpDbPath();
     const gen1Api = makeFakeApi();
     registerBudgetRoutes(gen1Api, { openStore: realOpenStoreAt(dbPath) });
-    // Real callers always reach isGateLocked() first (executor-budget.js's
-    // maybeBudgetGate), which is what attaches `client` — enqueueNodeApproval
-    // has no readiness guard of its own, matching production call order.
     await gen1Api.runtime.approvalQueue.isGateLocked();
     await seedFlow(dbPath, "flow-1");
 
@@ -132,9 +126,6 @@ describe("registerBudgetRoutes — real openStore(), connection reuse across gen
     });
     assert.ok(itemId);
 
-    // Simulate a gateway plugin reload: a brand-new registerBudgetRoutes
-    // closure, same dbPath, no shared JS state with gen1 beyond db.js's
-    // process-wide getSharedDb() cache.
     const gen2Api = makeFakeApi();
     registerBudgetRoutes(gen2Api, { openStore: realOpenStoreAt(dbPath) });
     await gen2Api.runtime.approvalQueue.isGateLocked();
@@ -147,11 +138,11 @@ describe("registerBudgetRoutes — real openStore(), connection reuse across gen
     const dbPath = tmpDbPath();
     const gen1Api = makeFakeApi();
     registerBudgetRoutes(gen1Api, { openStore: realOpenStoreAt(dbPath) });
-    await gen1Api.runtime.approvalQueue.isGateLocked(); // attaches gen1's client
+    await gen1Api.runtime.approvalQueue.isGateLocked();
 
     const today = todayLocal();
     const gen1Route = gen1Api._routes.find((r) => r.path === "/manifold/budget/gate/lock");
-    await gen1Route.handler({ method: "POST" }, fakeRes());
+    await gen1Route.handler(barePostReq(), fakeRes());
 
     const gen2Api = makeFakeApi();
     registerBudgetRoutes(gen2Api, { openStore: realOpenStoreAt(dbPath) });
@@ -167,17 +158,19 @@ function fakeRes() {
   return res;
 }
 
-function postReq(body) {
+function postReq(body, { bearer = true } = {}) {
   const chunks = [Buffer.from(JSON.stringify(body))];
   return {
     method: "POST",
+    headers: bearer ? { authorization: `Bearer ${TEST_BEARER}` } : {},
     [Symbol.asyncIterator]: async function* () { for (const c of chunks) yield c; },
   };
 }
 
-// ─── canonical budget emissions ─────────────────────────────────────────────
-// decide/lock/unlock go through the shared emitter: identical legacy wire
-// strings, envelope adds kind. Real sqlite at a tmp dbPath, same as above.
+function barePostReq() {
+  return { method: "POST", headers: { authorization: `Bearer ${TEST_BEARER}` } };
+}
+
 
 describe("registerBudgetRoutes — canonical emissions", () => {
   function tmpDbPath() {
@@ -255,7 +248,6 @@ describe("registerBudgetRoutes — canonical emissions", () => {
     const { api } = makeApiWithBroadcast();
     const client = await openStore({ dbPath });
     registerBudgetRoutes(api, { openStore: async () => client });
-    // Attachment happens on first isGateLocked(), same as production call order.
     await api.runtime.approvalQueue.isGateLocked();
     await seedFlow(dbPath, "flow-1");
 
@@ -275,13 +267,13 @@ describe("registerBudgetRoutes — canonical emissions", () => {
 
   it("lock/unlock emit budget.lock.changed with locked + day", async () => {
     const { api, calls, getBroadcast } = makeApiWithBroadcast();
-    registerBudgetRoutes(api, { openStore: () => openStore({ dbPath: tmpDbPath(), legacyDbPath: null }), getBroadcast });
+    registerBudgetRoutes(api, { openStore: () => openStore({ dbPath: tmpDbPath() }), getBroadcast });
     await api.runtime.approvalQueue.isGateLocked();
 
     const lockRoute = api._routes.find((r) => r.path === "/manifold/budget/gate/lock");
-    await lockRoute.handler({ method: "POST" }, fakeRes());
+    await lockRoute.handler(barePostReq(), fakeRes());
     const unlockRoute = api._routes.find((r) => r.path === "/manifold/budget/gate/unlock");
-    await unlockRoute.handler({ method: "POST" }, fakeRes());
+    await unlockRoute.handler(barePostReq(), fakeRes());
 
     const locked = calls.filter((c) => c.name === "plugin.budget.lock.changed");
     assert.equal(locked.length, 2);
@@ -291,5 +283,108 @@ describe("registerBudgetRoutes — canonical emissions", () => {
       assert.equal(c.payload.kind, "budget.lock.changed");
       assert.equal(typeof c.payload.day, "string");
     }
+  });
+});
+
+describe("registerBudgetRoutes — bearer guard", () => {
+  function tmpDbPath() {
+    return path.join(os.tmpdir(), `budget-auth-test-${randomUUID()}.sqlite`);
+  }
+
+  // Auth runs in the registry, so these dispatch through it as serve does.
+  async function dispatch(api, req) {
+    const registry = createRouteRegistry({ logger: { warn() {} } });
+    for (const r of api._routes) registry.registerHttpRoute(r);
+    const res = fakeRes();
+    res.writableEnded = false;
+    await registry.handle(req, res);
+    return res;
+  }
+
+  function req(method, url, headers = {}) {
+    return { method, url, headers: { host: "127.0.0.1:44301", ...headers } };
+  }
+
+  async function registeredApi() {
+    const api = makeFakeApi();
+    registerBudgetRoutes(api, { openStore: () => openStore({ dbPath: tmpDbPath() }) });
+    await api.runtime.approvalQueue.isGateLocked();
+    return api;
+  }
+
+  it("rejects a budget write without the shared bearer", async () => {
+    const api = await registeredApi();
+    const res = await dispatch(api, req("POST", "/manifold/budget/decide"));
+
+    assert.equal(res.statusCode, 401);
+    assert.equal(JSON.parse(res.body).error, "unauthorized");
+  });
+
+  it("rejects a read without the shared bearer", async () => {
+    const api = await registeredApi();
+    const res = await dispatch(api, req("GET", "/manifold/budget/pending"));
+
+    assert.equal(res.statusCode, 401);
+  });
+
+  it("admits a read carrying the shared bearer", async () => {
+    const api = await registeredApi();
+    const res = await dispatch(
+      api, req("GET", "/manifold/budget/pending", { authorization: `Bearer ${TEST_BEARER}` }));
+
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(JSON.parse(res.body), { items: [] });
+  });
+});
+
+describe("registerBudgetRoutes — start-gate approval", () => {
+  function tmpDbPath() {
+    return path.join(os.tmpdir(), `budget-startgate-test-${randomUUID()}.sqlite`);
+  }
+
+  it("fires the injected start handler in-process with the queue row's pipeline + enqueuer", async () => {
+    const api = makeFakeApi();
+    const starts = [];
+    const onStartGateApproved = async (args) => { starts.push(args); return { status: 200, body: { ok: true } }; };
+    const dbPath = tmpDbPath();
+    registerBudgetRoutes(api, { openStore: () => openStore({ dbPath }), onStartGateApproved });
+    await api.runtime.approvalQueue.isGateLocked();
+    // queue_items.pipeline_id is a real FK — the flow seed creates the row.
+    await seedFlow(dbPath, "flow-1");
+
+    const itemId = await api.runtime.approvalQueue.enqueueNodeApproval({
+      flowId: null, nodeId: null, pipelineId: "p", label: "START p",
+      kind: "run-start", enqueuerSessionKey: "agent:main:k1",
+    });
+
+    const route = api._routes.find((r) => r.path === "/manifold/budget/decide");
+    const res = fakeRes();
+    await route.handler(postReq({ ids: [itemId], decision: "approve" }), res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(JSON.parse(res.body).updated, 1);
+    assert.equal(starts.length, 1, "an approved start-gate row must fire a start");
+    assert.equal(starts[0].pipelineId, "p");
+    assert.deepEqual(starts[0].args, {});
+    assert.equal(starts[0].via, "approval");
+    assert.equal(starts[0].parentSessionKey, "agent:main:k1");
+  });
+
+  it("a rejected start-gate row starts nothing", async () => {
+    const api = makeFakeApi();
+    const starts = [];
+    const onStartGateApproved = async (args) => { starts.push(args); };
+    const dbPath = tmpDbPath();
+    registerBudgetRoutes(api, { openStore: () => openStore({ dbPath }), onStartGateApproved });
+    await api.runtime.approvalQueue.isGateLocked();
+    await seedFlow(dbPath, "flow-1");
+
+    const itemId = await api.runtime.approvalQueue.enqueueNodeApproval({
+      flowId: null, nodeId: null, pipelineId: "p", label: "START p", kind: "run-start",
+    });
+    const route = api._routes.find((r) => r.path === "/manifold/budget/decide");
+    await route.handler(postReq({ ids: [itemId], decision: "reject" }), fakeRes());
+
+    assert.equal(starts.length, 0);
   });
 });

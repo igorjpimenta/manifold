@@ -1,37 +1,16 @@
 {
   "name": "@igorjpimenta/manifold-openclaw",
-  "version": "2026.11.22-beta.4",
-  "description": "OpenClaw companion for manifold: registers pipeline agent tools, discuss routes, the WS dialog door, and boot services on the gateway.",
+  "version": "2026.11.29-beta.1",
+  "description": "OpenClaw companion for manifold: spawns and supervises `manifold serve`, bridges agent and discuss turns into the engine, and exposes manifold's pipeline tools over MCP.",
   "exports": {
     ".": "./index.js"
   },
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/igorjpimenta/manifold.git"
   },
-  "files": [
-    "README.md",
-    "agent/tools/index.js",
-    "agent/tools/manifold-start.js",
-    "agent/tools/propose-draft-meta.js",
-    "agent/tools/propose-draft.js",
-    "agent/tools/report-draft-blocked.js",
-    "agent/tools/report-draft-skip.js",
-    "agent/tools/shared.js",
-    "agent/tools/submit-draft.js",
-    "agent/tools/submit-score.js",
-    "gateway-readiness.js",
-    "hooks/score-tool-wake.js",
-    "index.js",
-    "meta.js",
-    "openclaw.plugin.json",
-    "run-turn.js",
-    "session-keys.js",
-    "sessions.js",
-    "telemetry.js"
-  ],
   "openclaw": {
     "extensions": [
       "./index.js"
@@ -41,7 +20,7 @@
     }
   },
   "dependencies": {
-    "@igorjpimenta/manifold": "^2026.11.22-beta.4"
+    "@igorjpimenta/manifold": "^2026.11.29-beta.1"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org",

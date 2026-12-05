@@ -11,7 +11,7 @@ function authPaths(agentId) {
 
 // Gateway model resolution for an agent. Dynamic import keeps the
 // openclaw SDK out of core's static graph; throws propagate to the route's
-// catch (500), same as the inline import this replaces.
+// catch (500).
 export async function resolveAgentEffectiveModelPrimary(config, agentId) {
   const { resolveAgentEffectiveModelPrimary } = await import("openclaw/plugin-sdk/agent-runtime");
   return resolveAgentEffectiveModelPrimary(config, agentId);
@@ -22,9 +22,7 @@ function usageStatsOf(agentId) {
     try {
       const st = JSON.parse(readFileSync(fp, "utf8"));
       return st?.usageStats ?? null;
-    } catch {
-      // Missing/unparseable file falls through to the next candidate path.
-    }
+    } catch {}
   }
   return null;
 }
@@ -44,16 +42,28 @@ export function isProviderCooldown(agentId, provider) {
   }
 }
 
-// Harness-native id for a gate discuss thread. Core never mints discuss
-// ids — it asks the harness, which owns the session namespace, and passes
-// the value through verbatim. Same `agent:<agentId>:…` family as the
-// cron/subagent/explicit ids (see telemetry/grammar.js), so history and
-// transcript lookups resolve the agent straight from the key.
-// Deterministic in (flow, gate, item): the thread's coordinates identify
-// it, so concurrent first-turns converge on one thread instead of forking.
-// The variable segments are sanitized for filesystem use — the harness
-// keeps one transcript file per session, named after the id.
+// Harness-native id for a gate discuss thread: core never mints discuss ids,
+// it asks the harness. Deterministic in (flow, gate, item) so concurrent
+// first-turns converge on one thread. Segments are sanitized and bounded —
+// the harness keeps one transcript file per session, named after the id.
+function safe(s) {
+  // Lowercase: the gateway normalizes session keys to lowercase, so an id with
+  // an uppercase segment (node ids are SCREAMING_CASE) reaches tools in a
+  // different case than the dispatch recorded it, and every hand-off write
+  // then misses the row the engine is waiting on.
+  return String(s ?? "").toLowerCase().replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 80) || "_";
+}
+
 export function newDiscussSessionId({ agentId, flowId, gateNodeId, itemId }) {
-  const safe = (s) => String(s ?? "").replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 80) || "_";
   return `agent:${safe(agentId)}:discuss:${String(flowId ?? "").slice(0, 8)}-${safe(gateNodeId)}-${safe(itemId)}`;
+}
+
+// Harness-native id for one agent-node dispatch; core never mints dispatch
+// ids either. Deterministic in (agent, flow, node) so a retry and a boot
+// revival re-attach to the same session — tool-handoff rows, the session
+// index and the lineage ledger all key off it. The `manifold:` segment keeps
+// these out of the cron/subagent/discuss namespaces (telemetry/grammar.js
+// classifies it back to the flow).
+export function newNodeSessionId({ agentId, flowId, nodeId }) {
+  return `agent:${safe(agentId)}:manifold:${String(flowId ?? "").slice(0, 8)}-${safe(nodeId)}`;
 }

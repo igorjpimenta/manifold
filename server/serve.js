@@ -1,11 +1,8 @@
-// serve.js — `manifold serve`: the core application as its own process.
-//
-// Everything harness-specific arrives through the host this file builds:
-//   - agent turns go to MANIFOLD_TURN_URL (the harness adapter's endpoint)
-//   - discuss session ids are minted locally (no harness to ask)
-//   - elevation loops back to this process's own API port
-//
-// Loopback only by default; the routes authenticate with MANIFOLD_BEARER.
+// `manifold serve`: the core application as its own process. Harness-specific
+// wiring arrives via env: turns to MANIFOLD_TURN_URL, dispatch session ids to
+// MANIFOLD_SESSION_URL (the adapter mints them; core cannot know a harness's
+// id format), discuss ids minted locally. Loopback only by default;
+// MANIFOLD_BEARER required.
 
 import http from "node:http";
 import { createRouteRegistry } from "./registry.js";
@@ -30,8 +27,8 @@ function createLogger(prefix) {
   };
 }
 
-// Deterministic discuss thread ids — core names the thread, the harness would
-// have minted it. Same flow/gate/item always maps to the same thread.
+// Deterministic discuss thread ids — core names the thread, the harness
+// would have minted it. Same flow/gate/item always maps to the same thread.
 export function localSessions() {
   return {
     newDiscussSessionId({ agentId, flowId, gateNodeId, itemId }) {
@@ -41,6 +38,12 @@ export function localSessions() {
     async resolveAgentEffectiveModelPrimary() { return null; },
     isProviderCooldown() { return false; },
   };
+}
+
+export function createHostSessions({ sessionUrl = null, token = null, fetchImpl } = {}) {
+  const sessions = localSessions();
+  if (sessionUrl) sessions.newNodeSessionId = createHttpSessionId({ url: sessionUrl, token, fetchImpl });
+  return sessions;
 }
 
 export function createHttpRunTurn({ url, token, timeoutMs = 600_000, logger, fetchImpl = globalThis.fetch }) {
@@ -63,30 +66,31 @@ export function createHttpRunTurn({ url, token, timeoutMs = 600_000, logger, fet
       logger?.warn?.(`manifold: agent turn failed: ${detail}`);
       throw new Error(`manifold: agent turn failed: ${detail}`);
     }
-    return { text: payload.text ?? "", runId: payload.runId ?? null, usage: payload.usage ?? null };
+    return { text: payload.text ?? "", runId: payload.runId ?? null, usage: payload.usage ?? null, toolResult: payload.toolResult ?? null };
   };
 }
 
-// Elevation loopback against this process: the `_elev` handlers are mounted on
-// the same server, so the operator-scope crossing the gateway needed collapses
-// to a localhost call carrying the shared bearer.
-export function createLocalElevation({ port, host, token, fetchImpl = globalThis.fetch }) {
-  return async function invokeElevated(path, payload, opts = {}) {
-    const timeoutMs = opts.timeoutMs ?? 30_000;
-    if (!token) {
-      return { ok: false, status: 503, body: JSON.stringify({ ok: false, code: "no_bearer", error: "MANIFOLD_BEARER unset" }), error: "MANIFOLD_BEARER unset" };
+// Dispatch session ids come from the harness, never from here: POST to the
+// adapter's bridge (same per-boot token as the turn bridge) and pass its
+// answer through verbatim. A bridge that answers nothing is an error, not a
+// cue to fall back on an id this process would have to invent.
+export function createHttpSessionId({ url, token, timeoutMs = 5_000, fetchImpl = globalThis.fetch } = {}) {
+  return async function newNodeSessionId({ agentId, flowId, nodeId }) {
+    const res = await fetchImpl(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ agentId, flowId, nodeId }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || typeof payload?.session !== "string" || !payload.session) {
+      const detail = payload?.error ?? `HTTP ${res.status}`;
+      throw new Error(`manifold: harness session bridge gave no session for node "${nodeId}": ${detail}`);
     }
-    try {
-      const res = await fetchImpl(`http://${host}:${port}${path}`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-        body: JSON.stringify(payload ?? {}),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      return { ok: res.ok, status: res.status, body: await res.text() };
-    } catch (err) {
-      return { ok: false, status: 0, body: "", error: err?.message ?? String(err) };
-    }
+    return payload.session;
   };
 }
 
@@ -116,7 +120,8 @@ export function resolveServeConfig({ env = process.env } = {}) {
     apiPort: Number(env.MANIFOLD_API_PORT) || DEFAULT_API_PORT,
     apiHost: env.MANIFOLD_API_HOST || DEFAULT_API_HOST,
     turnUrl: env.MANIFOLD_TURN_URL || null,
-    turnToken: env.MANIFOLD_TURN_TOKEN || env.MANIFOLD_BEARER || null,
+    sessionUrl: env.MANIFOLD_SESSION_URL || null,
+    turnToken: env.MANIFOLD_TURN_TOKEN || null,
     bearer: env.MANIFOLD_BEARER || null,
   };
 }
@@ -125,13 +130,22 @@ export async function serve({ env = process.env, logger: injectedLogger = null }
   const cfg = resolveServeConfig({ env });
   const logger = injectedLogger ?? createLogger("manifold");
 
-  const registry = createRouteRegistry({ logger });
+  // Refuse at boot: every operator route fails closed on an unset bearer, so
+  // serving without one yields a listener that rejects everything —
+  // indistinguishable from a bad client token, and silent about the real
+  // cause.
+  if (!cfg.bearer) {
+    throw new Error("manifold serve: MANIFOLD_BEARER is required — operator routes fail closed without it");
+  }
+
+  const registry = createRouteRegistry({ logger, boundHost: cfg.apiHost });
   const host = {
     logger,
     registerHttpRoute: registry.registerHttpRoute,
     runTurn: createHttpRunTurn({ url: cfg.turnUrl, token: cfg.turnToken, logger }),
-    invokeElevated: createLocalElevation({ port: cfg.apiPort, host: cfg.apiHost, token: cfg.bearer }),
-    sessions: localSessions(),
+    // A harness that advertises a session bridge mints dispatch ids; without
+    // one, agent nodes must declare their own session or the dispatch refuses.
+    sessions: createHostSessions({ sessionUrl: cfg.sessionUrl, token: cfg.turnToken }),
     getBroadcast: () => null,
   };
 

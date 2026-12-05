@@ -1,21 +1,7 @@
-// Unit tests for engine/agent-dispatch.js — the engine's agent-node
-// dispatch: it drives the injected harness turn, hands the reply to the
-// node's apply(), and consumes the delivered tool result.
-//
-// The turn itself (runtime call shape, readiness gate, the wait race) is the
-// harness plugin's — see plugins/openclaw/manifold/run-turn.test.js.
-import { test, it, describe, before } from "node:test";
+import { test, it, describe } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import path from "node:path";
-import os from "node:os";
-import { mkdtempSync } from "node:fs";
 import { createAgentDispatch } from "../../../engine/agent-dispatch.js";
-import { writePendingResult, readPendingResult } from "../../../state/tool-handoff.js";
-
-before(() => {
-  process.env.MANIFOLD_DATA_DIR = mkdtempSync(path.join(os.tmpdir(), "manifold-agent-dispatch-"));
-});
 
 const logger = { info: () => {}, warn: () => {} };
 
@@ -33,8 +19,6 @@ function makeTurn(overrides = {}) {
 function makeNode(overrides = {}) {
   return { agent: "cyrano", apply: (state, output) => ({ text: output.text }), ...overrides };
 }
-
-// ── the injected turn ────────────────────────────────────────────────────────
 
 describe("dispatchAgentWithRetry — the injected turn", () => {
   it("dispatches once and calls apply with the turn's output", async () => {
@@ -72,8 +56,6 @@ describe("dispatchAgentWithRetry — the injected turn", () => {
     );
   });
 });
-
-// ── apply() wiring ───────────────────────────────────────────────────────────
 
 describe("dispatchAgentWithRetry — apply() contract", () => {
   it("threads needsCtx through to apply() as the 5th positional arg", async () => {
@@ -132,38 +114,21 @@ describe("dispatchAgentWithRetry — apply() contract", () => {
   });
 });
 
-// ── the tool result ──────────────────────────────────────────────────────────
-
 describe("dispatchAgentWithRetry — the delivered tool result", () => {
-  it("passes output.toolResult to apply() and consumes the row afterwards", async () => {
+  it("passes output.toolResult to apply() as the harness returned it", async () => {
     const session = `sk-dispatch-${randomUUID()}`;
     const turn = makeTurn({ result: { text: "", runId: "run-tool", toolResult: { kind: "draft", payload: { text: "hi" } } } });
     const { dispatchAgentWithRetry } = createAgentDispatch({ runTurn: turn, sessionIndex: null, logger });
     let saw = null;
     const node = makeNode({ apply: (state, output) => { saw = output.toolResult; return {}; } });
-    await writePendingResult({ session, payload: { text: "hi" } });
     await dispatchAgentWithRetry({
       node, nodeId: "DRAFT", session, initialMessage: "go",
       applyCtx: {}, applyExtraArg: undefined, flowId: "flow-x",
     });
     assert.deepEqual(saw, { kind: "draft", payload: { text: "hi" } });
-    assert.equal(await readPendingResult(session), null, "consumed rows do not linger for the next turn");
   });
 
-  it("leaves the row alone when no tool result was delivered", async () => {
-    const session = `sk-dispatch-${randomUUID()}`;
-    await writePendingResult({ session, payload: { stale: true } });
-    const turn = makeTurn(); // no toolResult in the output
-    const { dispatchAgentWithRetry } = createAgentDispatch({ runTurn: turn, sessionIndex: null, logger });
-    await dispatchAgentWithRetry({
-      node: makeNode(), nodeId: "DRAFT", session, initialMessage: "go",
-      applyCtx: {}, applyExtraArg: undefined, flowId: "flow-x",
-    });
-    assert.ok(await readPendingResult(session), "a row this dispatch did not consume stays put");
-  });
 });
-
-// ── transcript event ──────────────────────────────────────────────────────────
 
 describe("dispatchAgentWithRetry — session transcript event", () => {
   function makeEmit() {

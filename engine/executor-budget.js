@@ -5,10 +5,10 @@ export function createBudgetGate({ getApprovalQueue, logger, nodeCallStats: node
     const aq = getApprovalQueue?.();
     if (!aq || typeof aq.isGateLocked !== "function") return { proceed: true };
 
-    // isGateLocked() awaits its own store attachment in place (see
-    // budget/index.js) rather than throwing a special "not ready" error —
-    // any throw reaching here is a genuine failure and must propagate, not
-    // be silently treated as "not locked".
+    // isGateLocked() awaits its own store attachment in place rather than
+    // throwing a "not ready" error — a throw from here is a genuine
+    // failure and must propagate, never be swallowed as "not locked"
+    // (which would fail open past the gate).
     const locked = await aq.isGateLocked();
     if (!locked) return { proceed: true };
 
@@ -21,7 +21,6 @@ export function createBudgetGate({ getApprovalQueue, logger, nodeCallStats: node
       return { pause: true, blockedInfo: budgetGateBlockedInfo(nodeId, null) };
     }
 
-    // No item yet — create one and pause
     const estimate = await estimateNodeCost(nodeCallStatsFn, node, itemCount, pipelineId, nodeId);
     const itemLabel = formatNodeLabel(nodeId, node, itemCount);
     const brief = formatNodeBrief(node, items, itemCount);
@@ -79,9 +78,12 @@ function formatNodeBrief(_node, items, itemCount) {
   return `${itemCount} item(s): ${preview}${items.length > 3 ? "…" : ""}`;
 }
 
+// MANIFOLD_AGENT_EMOJI ("<agent>=<emoji>,...") opts an agent into its own
+// marker; the same neutral one otherwise.
 function agentEmojiFor(agent) {
-  return ({
-    scorer: "⚖️", "content-writer": "✍️", "proposal-sender": "📤",
-    "marketplace-scout": "🔭", "agent-forger": "🔨",
-  })[agent] ?? "🤖";
+  const configured = String(process.env.MANIFOLD_AGENT_EMOJI ?? "")
+    .split(",")
+    .map((pair) => pair.split("="))
+    .find(([name]) => name?.trim() === agent);
+  return configured?.[1]?.trim() || "🤖";
 }

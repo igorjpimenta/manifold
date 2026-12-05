@@ -1,8 +1,8 @@
 {
   "name": "@igorjpimenta/manifold",
-  "version": "2026.11.22-beta.4",
-  "license": "UNLICENSED",
-  "description": "LangGraph-style pipeline executor for openclaw. Loads workspace/.pipelines/<team>_<name>.js definitions and runs them against managed flow_runs, dispatching nodes to agents via runtime.subagent.run with explicit state-graph routing.",
+  "version": "2026.11.29-beta.1",
+  "license": "MIT",
+  "description": "LangGraph-style pipeline executor. Loads pipelines/<team>_<name>.js definitions and runs them against managed flow_runs, dispatching nodes to agents via runtime.subagent.run with explicit state-graph routing.",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -13,8 +13,7 @@
     "./state/batch-writer": "./state/batch-writer.js",
     "./state/db": "./state/db.js",
     "./state/paths": "./state/paths.js",
-    "./state/schema": "./state/schema.js",
-    "./tool-handoff": "./state/tool-handoff.js"
+    "./state/schema": "./state/schema.js"
   },
   "scripts": {
     "prepare": "env -u npm_config_allow_scripts npm --prefix dashboard ci --no-audit --no-fund && npm --prefix dashboard run build",

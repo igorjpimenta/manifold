@@ -1,5 +1,3 @@
-// serve-fixture.js — stdio MCP server with stub ops, spawned by stdio.test.js
-// over a real transport. Not a test itself (no .test.js assertions run here).
 import { startMcpServer } from "../../../mcp/stdio.js";
 
 const calls = [];
@@ -23,10 +21,6 @@ const ops = {
   async cancelFlow({ flowId }) {
     calls.push(["cancelFlow", flowId]);
     return flowId === "FLOW-1" ? { cancelled: true, flowId } : { cancelled: false, reason: "not found" };
-  },
-  async deliverResult({ session, payload }) {
-    calls.push(["deliverResult", session, payload]);
-    return { ok: true, session };
   },
   logger: { info() {}, warn() {}, error() {} },
 };

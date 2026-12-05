@@ -1,5 +1,3 @@
-// pipeline-dirs.test.js — per-harness pipeline dir overrides: upsert,
-// dir-must-exist, resolution order table → env → config → default.
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import os from "node:os";
@@ -50,7 +48,7 @@ describe("resolve", () => {
     assert.equal(store.resolve({ harness: "other", env: { MANIFOLD_PIPELINES_DIR: "/e" }, configDir: "/c", dataDir: "/d", lookup }).dir, "/e");
     assert.equal(store.resolve({ harness: "other", env: {}, configDir: "/c", dataDir: "/d", lookup }).dir, "/c");
     const def = store.resolve({ harness: "other", env: {}, configDir: null, dataDir: "/d", lookup });
-    assert.equal(def.dir, path.join("/d", "workspace", ".pipelines"));
+    assert.equal(def.dir, path.join("/d", "pipelines"));
     assert.equal(def.source, "default");
   });
 });

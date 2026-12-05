@@ -1,17 +1,7 @@
-/**
- * Unit tests for routes/runs.js
- *
- * Verifies:
- *   - registerRunRoutes registers 4 routes at the right paths/auth/match.
- *   - Method guards on cost + list + queue routes.
- *   - Cost, list, and queue handlers return expected shapes.
- */
 import { test, mock, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { createMockApi, createMockRes, createMockReq } from "../../helpers/mock-api.js";
 
-// Route auth reads process.env.MANIFOLD_BEARER directly (routes/bearer-auth.js);
-// the authReq helper below sends it, matching the "Bearer x" test token.
 const SAVED_BEARER = process.env.MANIFOLD_BEARER;
 process.env.MANIFOLD_BEARER = "x";
 after(() => {
@@ -19,21 +9,10 @@ after(() => {
   else process.env.MANIFOLD_BEARER = SAVED_BEARER;
 });
 
-// sendFullRun now calls failureStore.queryErrorsByFlow(...) (Phase 1.5,
-// moved from node-executions.js) and getNodeExecutionsStore().getInvocation(...)
-// (parent-link resolution), and the runs list handler calls
-// .summarizeChildrenByFlowIds(...) (Phase 2 dual-mode branch summary) — all
-// mocked so tests are deterministic regardless of the real (or
-// singleton-cached) DB.
 let queryErrorsByFlowImpl = () => [];
 let queryErrorsByFlowIdsImpl = () => new Map();
 let summarizeChildrenByFlowIdsImpl = () => new Map();
 let getInvocationImpl = () => null;
-// B2.5 — sendFullRun now enriches via assembleState(), which reads
-// listResultsForFlow/listSubflowNodeIdsForFlow through optional chaining
-// (safe when absent from this mock — resolves to []), and separately
-// overrides .gates via listGateRecordsForFlow (called directly, not
-// optional-chained — must be mocked or every sendFullRun test throws).
 let listGateRecordsForFlowImpl = () => ({});
 let listResultsForFlowImpl = () => [];
 const nodeExecutionsUrl = new URL("../../../state/node-executions.js", import.meta.url).href;
@@ -64,7 +43,7 @@ function makeDeps(api, overrides = {}) {
     readStore: { listStatusCounts: () => ({}), listRunsPage: () => [], listCostSnapshot: () => [], get: () => null, listQueued: () => [] },
     costForAllPipelines: async () => ({ pipelines: [], sinceMs: null }),
     pipelinesRef: { value: new Map() },
-    invokeElevated: async () => ({}),
+    rerunFlow: async () => ({ status: 500, body: { ok: false, code: "not_bound" } }),
     failureStore: {
       queryErrorsByFlow: async (flowId) => queryErrorsByFlowImpl(flowId),
       queryErrorsByFlowIds: async (flowIds) => queryErrorsByFlowIdsImpl(flowIds),
@@ -78,8 +57,6 @@ function makeDeps(api, overrides = {}) {
     ...overrides,
   };
 }
-
-// ── registration ──────────────────────────────────────────────────────────────
 
 describe("registerRunRoutes — registration", () => {
   test("registers exactly 6 routes", () => {
@@ -147,8 +124,6 @@ describe("registerRunRoutes — registration", () => {
   });
 });
 
-// ── method guards ─────────────────────────────────────────────────────────────
-
 describe("registerRunRoutes — method guards", () => {
   test("cost route: POST → 405", async () => {
     const { api, routes } = createMockApi();
@@ -177,8 +152,6 @@ describe("registerRunRoutes — method guards", () => {
     assert.equal(res.statusCode, 405);
   });
 });
-
-// ── handler behaviour ─────────────────────────────────────────────────────────
 
 describe("registerRunRoutes — cost handler", () => {
   test("returns {sinceMs, untilMs, total, pipelines}", async () => {
@@ -346,8 +319,6 @@ describe("registerRunRoutes — runs list handler", () => {
   });
 });
 
-// ── sendFullRun (GET /manifold/runs/:flowId) — errorEntries (Phase 1.5) ───────
-
 describe("registerRunRoutes — sendFullRun errorEntries", () => {
   test("includes a top-level errorEntries array sourced from failureStore.queryErrorsByFlow", async () => {
     queryErrorsByFlowImpl = (flowId) => {
@@ -367,10 +338,6 @@ describe("registerRunRoutes — sendFullRun errorEntries", () => {
     assert.equal(res.statusCode, 200);
     const body = JSON.parse(res.body);
     assert.deepEqual(body.errorEntries, [{ nodeId: "SUBMIT", subflowKey: null, message: "boom", at: 1 }]);
-    // stateJson otherwise ships unchanged — only `loop`/`errors` are
-    // stripped, neither present on this fixture. `gates` is always present
-    // now (sourced from listGateRecordsForFlow, not the raw stateJson blob)
-    // — {} here since this fixture's flow never opened a gate.
     assert.deepEqual(body.stateJson, { pipelineId: "team_pipe", gates: {} });
   });
 
@@ -390,13 +357,11 @@ describe("registerRunRoutes — sendFullRun errorEntries", () => {
     assert.deepEqual(body.errorEntries, []);
   });
 
-  test("strips the legacy errors[] key from stateJson", async () => {
+  test("strips the errors[] key from stateJson", async () => {
     queryErrorsByFlowImpl = () => [{ nodeId: "SUBMIT", subflowKey: null, message: "boom", at: 1 }];
     const { api, routes } = createMockApi();
     const fakeRun = {
       flowId: "flow-legacy", status: "failed",
-      // Historical row persisted before the redirect — still carries a
-      // baked-in errors[] in its stored stateJson.
       stateJson: { pipelineId: "team_pipe", errors: [{ node: "SUBMIT", message: "boom", at: 1 }] },
       lastStep: "SUBMIT",
       createdAt: 1000, updatedAt: 2000,
@@ -410,8 +375,6 @@ describe("registerRunRoutes — sendFullRun errorEntries", () => {
     assert.deepEqual(body.errorEntries, [{ nodeId: "SUBMIT", subflowKey: null, message: "boom", at: 1 }]);
   });
 });
-
-// ── sendFullRun — parent-run link resolution ───────────────────────────────
 
 describe("registerRunRoutes — sendFullRun parent-link resolution", () => {
   test("top-level flow (no parentInvocationId): parentFlowId/nodeId/subflowKey are null, pipelineId unchanged", async () => {
@@ -444,7 +407,7 @@ describe("registerRunRoutes — sendFullRun parent-link resolution", () => {
     const { api, routes } = createMockApi();
     const fakeChild = {
       flowId: "flow-child", status: "queued",
-      stateJson: { pipelineId: "nyxen_linkedin-prospect::FETCH_PROFILES" }, // synthetic — must NOT be what's returned
+      stateJson: { pipelineId: "nyxen_linkedin-prospect::FETCH_PROFILES" },
       lastStep: "__start__",
       createdAt: 1000, updatedAt: 2000,
       parentInvocationId: "inv-1",
@@ -491,18 +454,9 @@ describe("registerRunRoutes — sendFullRun parent-link resolution", () => {
   });
 });
 
-// ── sendFullRun — B2.5: assembleState() + gate_records ─────────────────────
-// stateJson now comes from assembleState() (baseState + each node's own
-// resultJson replayed on top) instead of the raw stateJson blob, and .gates
-// is always overridden from listGateRecordsForFlow — never assembleState()'s
-// own generic per-key merge, which is unsafe specifically for .gates (see
-// routes/runs.js's own comment on the staleness class this avoids).
-
 describe("registerRunRoutes — sendFullRun assembleState()/gate_records", () => {
   test("stateJson.gates comes from listGateRecordsForFlow, not the raw stateJson blob's own .gates", async () => {
     queryErrorsByFlowImpl = () => [];
-    // A deliberately stale/wrong value baked into the raw stateJson blob —
-    // proves the response never trusts it.
     listGateRecordsForFlowImpl = (flowId) => {
       assert.equal(flowId, "flow-gated");
       return { GATE_A: { decision: "approved", at: 5 } };
@@ -531,8 +485,6 @@ describe("registerRunRoutes — sendFullRun assembleState()/gate_records", () =>
     const { api, routes } = createMockApi();
     const fakeRun = {
       flowId: "flow-resultjson", status: "succeeded",
-      // SCAN's own key is absent from the raw stateJson blob — only
-      // assembleState()'s resultJson replay produces it.
       stateJson: { pipelineId: "team_pipe" },
       lastStep: "SCAN",
       createdAt: 1000, updatedAt: 2000,
@@ -548,18 +500,22 @@ describe("registerRunRoutes — sendFullRun assembleState()/gate_records", () =>
   });
 });
 
-// ── rerun handler: stamped identity forwarding ──────────────────────────────
-
 describe("registerRunRoutes — rerun handler", () => {
-  test("forwards stamped caller identity to _elev/rerun", async () => {
+  const sourceFlow = { flowId: "flow-1" };
+  function rerunDeps(api, rerunFlow) {
+    return makeDeps(api, {
+      rerunFlow,
+      readStore: {
+        listStatusCounts: () => ({}), listRunsPage: () => [], listCostSnapshot: () => [],
+        get: (id) => id === "flow-1" ? sourceFlow : null, listQueued: () => [],
+      },
+    });
+  }
+
+  test("passes the source flow to the rerun work once the identity stamp is present", async () => {
     const { api, routes } = createMockApi();
-    const invokeElevated = mock.fn(async () => ({
-      status: 200, body: JSON.stringify({ ok: true, flowId: "flow-2" }),
-    }));
-    registerRunRoutes(makeDeps(api, {
-      invokeElevated,
-      readStore: { listStatusCounts: () => ({}), listRunsPage: () => [], listCostSnapshot: () => [], get: (id) => id === "flow-1" ? { flowId: "flow-1" } : null, listQueued: () => [] },
-    }));
+    const rerunFlow = mock.fn(async () => ({ status: 200, body: { ok: true, flowId: "flow-2" } }));
+    registerRunRoutes(rerunDeps(api, rerunFlow));
     const body = { session: "agent:main:k1", agentId: "main" };
     const req = {
       ...authReq("POST", "/manifold/runs/flow-1/rerun"),
@@ -567,12 +523,25 @@ describe("registerRunRoutes — rerun handler", () => {
     };
     const res = createMockRes();
     await prefixHandler(routes)(req, res);
-    assert.equal(invokeElevated.mock.calls.length, 1);
-    const [path, payload] = invokeElevated.mock.calls[0].arguments;
-    assert.equal(path, "/manifold/_elev/rerun");
-    assert.equal(payload.sourceFlowId, "flow-1");
-    assert.equal(payload.session, "agent:main:k1");
-    assert.equal(payload.agentId, "main");
+    assert.equal(rerunFlow.mock.calls.length, 1);
+    const [args] = rerunFlow.mock.calls[0].arguments;
+    assert.equal(args.sourceFlow.flowId, "flow-1");
     assert.equal(res.statusCode, 200);
+    assert.equal(JSON.parse(res.body).flowId, "flow-2");
+  });
+
+  test("unstamped call → 400 missing_identity, rerun work never runs", async () => {
+    const { api, routes } = createMockApi();
+    const rerunFlow = mock.fn(async () => ({ status: 200, body: { ok: true } }));
+    registerRunRoutes(rerunDeps(api, rerunFlow));
+    const req = {
+      ...authReq("POST", "/manifold/runs/flow-1/rerun"),
+      [Symbol.asyncIterator]: async function* () { yield Buffer.from(JSON.stringify({})); },
+    };
+    const res = createMockRes();
+    await prefixHandler(routes)(req, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(JSON.parse(res.body).code, "missing_identity");
+    assert.equal(rerunFlow.mock.calls.length, 0);
   });
 });

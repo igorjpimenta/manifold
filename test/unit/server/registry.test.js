@@ -1,9 +1,22 @@
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createRouteRegistry } from "../../../server/registry.js";
 
-function fakeReq(url, method = "GET") {
-  return { url, method, headers: { host: "127.0.0.1:44301" } };
+const TEST_BEARER = "test-bearer-registry";
+const SAVED_BEARER = process.env.MANIFOLD_BEARER;
+process.env.MANIFOLD_BEARER = TEST_BEARER;
+after(() => {
+  if (SAVED_BEARER === undefined) delete process.env.MANIFOLD_BEARER;
+  else process.env.MANIFOLD_BEARER = SAVED_BEARER;
+});
+
+// Defaults to a valid bearer; a test opts out with `authorization: undefined`.
+function fakeReq(url, method = "GET", headers = {}) {
+  return {
+    url,
+    method,
+    headers: { host: "127.0.0.1:44301", authorization: `Bearer ${TEST_BEARER}`, ...headers },
+  };
 }
 
 function fakeRes() {
@@ -68,5 +81,117 @@ describe("createRouteRegistry", () => {
     const res = fakeRes();
     await registry.handle(fakeReq("/empty"), res);
     assert.equal(res.writableEnded, true);
+  });
+
+  it("refuses a non-local Host before the route table (DNS rebinding)", async () => {
+    const registry = createRouteRegistry({ logger: { warn() {} } });
+    registry.registerHttpRoute({ path: "/manifold/start", handler: async (req, res) => { res.end("started"); return true; } });
+    const res = fakeRes();
+    await registry.handle(fakeReq("/manifold/start", "POST", { host: "attacker.example:44301" }), res);
+    assert.equal(res.statusCode, 403);
+    assert.match(res.body, /non-local/);
+    assert.equal(res.body.includes("started"), false);
+  });
+
+  it("refuses a missing Host", async () => {
+    const registry = createRouteRegistry({ logger: { warn() {} } });
+    const res = fakeRes();
+    await registry.handle({ url: "/manifold/health", method: "GET", headers: {} }, res);
+    assert.equal(res.statusCode, 403);
+  });
+
+  it("refuses a local Host with a foreign Origin", async () => {
+    const registry = createRouteRegistry({ logger: { warn() {} } });
+    registry.registerHttpRoute({ path: "/manifold/start", handler: async (req, res) => { res.end("started"); return true; } });
+    const res = fakeRes();
+    await registry.handle(
+      fakeReq("/manifold/start", "POST", { host: "127.0.0.1:44301", origin: "http://attacker.example" }),
+      res,
+    );
+    assert.equal(res.statusCode, 403);
+  });
+
+  it("accepts a local Origin alongside a local Host", async () => {
+    const registry = createRouteRegistry({ logger: { warn() {} } });
+    registry.registerHttpRoute({ path: "/manifold/health", handler: async (req, res) => { res.end("ok"); return true; } });
+    const res = fakeRes();
+    await registry.handle(
+      fakeReq("/manifold/health", "GET", { host: "127.0.0.1:44301", origin: "http://localhost:44300" }),
+      res,
+    );
+    assert.equal(res.body, "ok");
+  });
+
+  it("accepts the bound host when it is an explicit LAN address", async () => {
+    const registry = createRouteRegistry({ logger: { warn() {} }, boundHost: "192.168.1.10" });
+    registry.registerHttpRoute({ path: "/manifold/health", handler: async (req, res) => { res.end("ok"); return true; } });
+    const res = fakeRes();
+    await registry.handle(fakeReq("/manifold/health", "GET", { host: "192.168.1.10:44301" }), res);
+    assert.equal(res.body, "ok");
+  });
+});
+
+describe("createRouteRegistry — auth", () => {
+  function registryWith(path, handler) {
+    const registry = createRouteRegistry({ logger: { warn() {} } });
+    registry.registerHttpRoute({ path, handler });
+    return registry;
+  }
+
+  it("refuses a request without the bearer before the handler runs", async () => {
+    let ran = false;
+    const registry = registryWith("/manifold/thing", async (req, res) => { ran = true; res.end("ok"); return true; });
+    const res = fakeRes();
+    await registry.handle(fakeReq("/manifold/thing", "POST", { authorization: undefined }), res);
+    assert.equal(res.statusCode, 401);
+    assert.deepEqual(JSON.parse(res.body), { error: "unauthorized", reason: "no-bearer" });
+    assert.equal(ran, false, "the handler must not run for an unauthenticated request");
+  });
+
+  it("refuses a wrong bearer", async () => {
+    const registry = registryWith("/manifold/thing", async (req, res) => { res.end("ok"); return true; });
+    const res = fakeRes();
+    await registry.handle(fakeReq("/manifold/thing", "GET", { authorization: "Bearer not-the-secret" }), res);
+    assert.equal(res.statusCode, 401);
+    assert.equal(JSON.parse(res.body).reason, "no-match");
+  });
+
+  it("guards the telemetry event route with the one operator bearer", async () => {
+    const registry = registryWith("/manifold/telemetry/event", async (req, res) => { res.end("ingested"); return true; });
+    const denied = fakeRes();
+    await registry.handle(fakeReq("/manifold/telemetry/event", "POST", { authorization: undefined }), denied);
+    assert.equal(denied.statusCode, 401);
+    assert.equal(denied.body.includes("ingested"), false);
+
+    const allowed = fakeRes();
+    await registry.handle(fakeReq("/manifold/telemetry/event", "POST"), allowed);
+    assert.equal(allowed.body, "ingested");
+  });
+
+  it("fails closed when MANIFOLD_BEARER is unset", async () => {
+    const saved = process.env.MANIFOLD_BEARER;
+    delete process.env.MANIFOLD_BEARER;
+    try {
+      const registry = registryWith("/manifold/thing", async (req, res) => { res.end("ok"); return true; });
+      const res = fakeRes();
+      await registry.handle(fakeReq("/manifold/thing", "POST"), res);
+      assert.equal(res.statusCode, 401);
+      assert.equal(JSON.parse(res.body).reason, "no-secret");
+    } finally {
+      if (saved === undefined) delete process.env.MANIFOLD_BEARER;
+      else process.env.MANIFOLD_BEARER = saved;
+    }
+  });
+
+  it("refuses an unsupported auth value at registration, so a typo cannot leave a route public", () => {
+    const registry = createRouteRegistry({ logger: { warn() {} } });
+    for (const auth of ["gateway", "ingest", "publik", ""]) {
+      assert.throws(
+        () => registry.registerHttpRoute({ path: "/manifold/x", auth, handler: async () => true }),
+        new RegExp(`unsupported auth "${auth}"`),
+        `auth "${auth}" must be rejected`,
+      );
+    }
+    assert.equal(registry.routes.length, 0);
   });
 });

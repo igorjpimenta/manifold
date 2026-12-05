@@ -1,6 +1,4 @@
 
-// ── Pure helpers ──────────────────────────────────────────────────────────────
-
 export function stringifyMessageContent(content) {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
@@ -12,9 +10,8 @@ export function stringifyMessageContent(content) {
   return "";
 }
 
-// Takes [{role, content, timestamp}] from a discuss JSONL session and returns
-// [{isOperator, text, ts}] with protocol headers/footers stripped from user
-// turns and <draft>...</draft> tags stripped from assistant turns.
+// Discuss JSONL rows → [{isOperator, text, ts}], protocol headers/footers
+// stripped from user turns, <draft> tags from assistant turns.
 export function filterDiscussHistoryMessages(msgs) {
   const toEpochMs = (v) => {
     if (v == null) return null;
@@ -43,9 +40,7 @@ export function filterDiscussHistoryMessages(msgs) {
   return out;
 }
 
-// Given a resolved provider chain and a sync isCooldown predicate, returns the
-// best {provider, model} to use for this turn. Skips the primary if it's in
-// billing cooldown and a healthy fallback is available.
+// Skips a primary in billing cooldown when a healthy fallback exists.
 export function selectDiscussProvider({ primarySpec, chain, isCooldown }) {
   const resolveRef = (ref) => {
     const [p, ...mPts] = (ref ?? "").split("/");
@@ -69,11 +64,8 @@ export function selectDiscussProvider({ primarySpec, chain, isCooldown }) {
   return primary;
 }
 
-// ── Discuss handler factory ───────────────────────────────────────────────────
-
 export function createDiscussHandler({
   api,
-  // The discuss store owns the pending proposal (discuss_state.pending_json).
   discussStore,
   sessions,
 }) {
@@ -158,15 +150,15 @@ export function createDiscussHandler({
           }
         }
       }
-    // Thread identity is recorded by core before the elev call (session
-    // roster); nothing is stamped here and the session id is never parsed.
+    // Thread identity is recorded by the caller (session roster) before this
+    // runs; nothing is stamped here and the session id is never parsed.
       let replyText = result?.meta?.finalAssistantVisibleText
         ?? result?.meta?.finalAssistantRawText
         ?? (Array.isArray(result?.payloads)
             ? result.payloads.map((p) => p?.text?.trim?.() ?? "").filter(Boolean).join("\n")
             : "");
       if (!replyText) {
-        api.logger.warn(`manifold discuss (elev) [${flowId.slice(0, 8)}]: runEmbeddedAgent returned no assistant text`);
+        api.logger.warn(`manifold discuss [${flowId.slice(0, 8)}]: runEmbeddedAgent returned no assistant text`);
         return { status: 500, body: { ok: false, code: "no_reply_text", error: "agent ran but no assistant text found" } };
       }
       // Core never scans harness transcripts for pipeline tool calls —
@@ -180,11 +172,11 @@ export function createDiscussHandler({
       }
       const durationMs = Date.now() - startedAt;
       api.logger.info(
-        `manifold discuss (elev) [${flowId.slice(0, 8)}]: ok in ${durationMs}ms (reply=${replyText.length} chars, proposedDraft=${proposedDraft ? proposedDraft.length + " chars" : "none"}, proposedMeta=${proposedMeta ? JSON.stringify(Object.keys(proposedMeta)) : "none"})`
+        `manifold discuss [${flowId.slice(0, 8)}]: ok in ${durationMs}ms (reply=${replyText.length} chars, proposedDraft=${proposedDraft ? proposedDraft.length + " chars" : "none"}, proposedMeta=${proposedMeta ? JSON.stringify(Object.keys(proposedMeta)) : "none"})`
       );
       return { status: 200, body: { ok: true, reply: replyText, durationMs, editDraftUpdated: false, proposedDraft, proposedMeta } };
     } catch (err) {
-      api.logger.warn(`manifold discuss (elev) handler error: ${err?.message ?? err}`);
+      api.logger.warn(`manifold discuss handler error: ${err?.message ?? err}`);
       return { status: 500, body: { ok: false, code: "internal", error: err?.message ?? String(err) } };
     }
   }
