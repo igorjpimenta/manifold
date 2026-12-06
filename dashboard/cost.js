@@ -94,29 +94,11 @@ export async function costForRun(flowId, { sinceMs = null, untilMs = null, _dbPa
   return result;
 }
 
-// costForPipeline — aggregate cost for one pipeline across all its runs.
-// runs: full flow_run list from the state store (filtered to this pipeline here or by caller).
-// opts: { sinceMs?, untilMs?, sinceDays?, priorWindowMs?, _dbPath? }
-//
-// Returns a PipelineCost:
-//   { pipelineId, runs, succeeded, total, mean, p50, p95, costPerSuccess,
-//     costPerSuccessPrior, byModel, byNode, byDay, perDay, since, until,
-//     byRun, perRun }
-//
-// byRun / perRun: [{ flowId, status, createdAt|updatedAt, total|cost, byNode }]
-// byDay / perDay: [{ day, total|cost, runs, ms, p50Cost, p50Ms, p95Ms }] sorted by day
-// byNode: pipeline-wide per-node { cost, calls, p50Ms, p95Ms, meanMs, p50Cost, p95Cost, perDay }
-//
-// *Ms fields (byNode[x].p50Ms/p95Ms/meanMs, perDay[].p50Ms) come from
-// runtime.sqlite::flow_node_executions joined to flow_node_invocations
-// (entered_at/exited_at), NOT cost_by_call — that table carries no duration
-// column. Timing covers only the pipeline's own top-level nodes; nodes running
-// inside a subflow's per-item iterations stay null — the UI renders null as "—".
-//
-// `runs`/`succeeded` use the same active-in-window gate as
-// costForAllPipelines: createdAt in window OR cost > 0 in window. A plain
-// updatedAt filter inflates the count after any mass-touch event (see
-// project memory reference_cost_window_gate).
+// byDay/byRun are the legacy names; perDay/perRun carry the SPA's cost and
+// updatedAt fields. *Ms values come from flow_node_executions, not cost_by_call
+// (no duration column there); nodes inside subflow iterations stay null.
+// runs/succeeded count createdAt-in-window OR cost-in-window, not updatedAt —
+// a mass-touch would otherwise inflate the count.
 export async function costForPipeline(runs, pipelineId, { sinceMs = null, untilMs = null, sinceDays = null, priorWindowMs = null, _dbPath = null } = {}) {
   let resolvedSince = sinceMs;
   if (resolvedSince == null && sinceDays != null && Number.isFinite(sinceDays) && sinceDays > 0) {
@@ -148,8 +130,7 @@ export async function costForPipeline(runs, pipelineId, { sinceMs = null, untilM
   const { client } = await getClient(dbPath);
   const result = await aggregatePipelineCost(client, pipelineId, flowIds, mine, resolvedSince, resolvedUntil);
 
-  // Same-length window right before `resolvedSince`; only meaningful with a
-  // bounded window — an all-time query has no "prior" to compare.
+  // Prior window only exists when the main window is bounded.
   if (priorWindowMs != null && resolvedSince != null) {
     const prior = await aggregatePipelineCost(client, pipelineId, flowIds, mine, resolvedSince - priorWindowMs, resolvedSince);
     result.costPerSuccessPrior = prior.succeeded > 0 ? prior.total / prior.succeeded : null;
@@ -218,8 +199,7 @@ async function aggregatePipelineCost(client, pipelineId, flowIds, mine, sinceMs,
     rnMap.set(nodeId, rnAcc);
   }
 
-  // Separate pass: one row per node EXECUTION versus one cost_by_call row per
-  // LLM call — the two join only at (nodeId, day).
+  // Executions and LLM calls join only at (nodeId, day).
   const nodeExecutionsStore = await getNodeExecutionsStore();
   const timingRows = await nodeExecutionsStore.queryByPipeline({ pipelineId, sinceMs, untilMs });
   const nodeTimingAcc = new Map();
@@ -242,8 +222,6 @@ async function aggregatePipelineCost(client, pipelineId, flowIds, mine, sinceMs,
     dayTimingAcc.set(day, dArr);
   }
 
-  // A run counts if it started in-window OR logged cost in-window (long-running
-  // flows that began earlier). Unbounded window counts everything.
   const gatedRuns = mine.filter((r) => {
     if (sinceMs == null) return true;
     const startedInWindow = (r.createdAt ?? 0) >= sinceMs && (untilMs == null || (r.createdAt ?? 0) <= untilMs);
@@ -274,8 +252,7 @@ async function aggregatePipelineCost(client, pipelineId, flowIds, mine, sinceMs,
 
   const byModel = Object.fromEntries(modelCost);
 
-  // Union of cost nodes and timing nodes: a code node with no LLM calls still
-  // has wall-time, and the UI row filter checks `v.cost > 0 || (v.p50Ms ?? 0) > 0`.
+  // Cost nodes plus timing-only nodes: a code node can have wall-time but no LLM calls.
   const byNode = {};
   const allNodeIds = new Set([...nodeAcc.keys(), ...nodeTimingAcc.keys()]);
   for (const nodeId of allNodeIds) {
@@ -364,15 +341,7 @@ async function aggregatePipelineCost(client, pipelineId, flowIds, mine, sinceMs,
   };
 }
 
-// costForAllPipelines — home-page overview across every pipeline.
-// runs: full flow_run list from the state store.
-// opts: { sinceMs?, untilMs?, _dbPath? }
-//
-// Returns:
-//   { sinceMs, untilMs, total, pipelines }
-//
-// pipeline entry: legacy total/runCount/succeededToday/failedToday/costToday
-// plus runs/succeeded/costPerSuccess/meanCost/p50Cost/p95Cost/*Ms/lastUpdatedAt/perDay.
+// Portfolio rollup: legacy summary fields plus the SPA's per-pipeline fields.
 export async function costForAllPipelines(runs, { sinceMs = null, untilMs = null, _dbPath = null } = {}) {
   const resolvedUntil = untilMs ?? (sinceMs ? Date.now() : null);
 
@@ -395,7 +364,6 @@ export async function costForAllPipelines(runs, { sinceMs = null, untilMs = null
 
   const dbPath = _dbPath ?? defaultDbPath();
   if (!existsSync(dbPath)) {
-    // DB absent: entries still appear, all with zero cost.
     return _buildPipelineResult(runs, flowToPipeline, new Map(), sinceMs, resolvedUntil, null);
   }
 
@@ -434,9 +402,7 @@ function emptyTotal() {
   };
 }
 
-// dbPath === null means no cost DB; rich fields stay empty.
 async function _buildPipelineResult(runs, flowToPipeline, dbFlowCost, sinceMs, untilMs, dbPath) {
-  // Today boundary for succeededToday / failedToday / costToday.
   const todayStart = (() => {
     const d = new Date();
     return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
@@ -511,7 +477,6 @@ async function _buildPipelineResult(runs, flowToPipeline, dbFlowCost, sinceMs, u
   return _enrichPipelineResult({ sinceMs, untilMs, pipelines }, runs, dbPath);
 }
 
-// One costForPipeline pass per pipeline; portfolio totals pool its samples.
 async function _enrichPipelineResult(base, runs, dbPath) {
   const allRunCosts = [];
   const runCostsByDay = new Map();
