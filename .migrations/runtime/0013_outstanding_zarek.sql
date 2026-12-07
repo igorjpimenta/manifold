@@ -1,4 +1,4 @@
-CREATE TABLE `cron_jobs` (
+CREATE TABLE IF NOT EXISTS `cron_jobs` (
 	`id` text PRIMARY KEY NOT NULL,
 	`pipeline_id` text,
 	`name` text NOT NULL,
@@ -16,9 +16,9 @@ CREATE TABLE `cron_jobs` (
 	FOREIGN KEY (`pipeline_id`) REFERENCES `pipelines`(`id`) ON UPDATE no action ON DELETE set null
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `idx_cron_jobs_pipeline_name` ON `cron_jobs` (`pipeline_id`,`name`);--> statement-breakpoint
-CREATE INDEX `idx_cron_jobs_next` ON `cron_jobs` (`enabled`,`next_run_at`);--> statement-breakpoint
-CREATE TABLE `cron_ticks` (
+CREATE UNIQUE INDEX IF NOT EXISTS `idx_cron_jobs_pipeline_name` ON `cron_jobs` (`pipeline_id`,`name`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_cron_jobs_next` ON `cron_jobs` (`enabled`,`next_run_at`);--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS `cron_ticks` (
 	`id` text PRIMARY KEY NOT NULL,
 	`job_id` text NOT NULL,
 	`scheduled_at` integer NOT NULL,
@@ -29,21 +29,5 @@ CREATE TABLE `cron_ticks` (
 	FOREIGN KEY (`job_id`) REFERENCES `cron_jobs`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `idx_cron_ticks_job_window` ON `cron_ticks` (`job_id`,`scheduled_at`);--> statement-breakpoint
-CREATE INDEX `idx_cron_ticks_job` ON `cron_ticks` (`job_id`);--> statement-breakpoint
-PRAGMA foreign_keys=OFF;--> statement-breakpoint
-CREATE TABLE `__new_flow_node_executions` (
-	`id` text PRIMARY KEY NOT NULL,
-	`invocation_id` text NOT NULL,
-	`entered_at` integer NOT NULL,
-	`exited_at` integer NOT NULL,
-	`kind` text NOT NULL,
-	FOREIGN KEY (`invocation_id`) REFERENCES `flow_node_invocations`(`id`) ON UPDATE no action ON DELETE cascade
-);
---> statement-breakpoint
-INSERT INTO `__new_flow_node_executions`("id", "invocation_id", "entered_at", "exited_at", "kind") SELECT "id", "invocation_id", "entered_at", "exited_at", "kind" FROM `flow_node_executions`;--> statement-breakpoint
-DROP TABLE `flow_node_executions`;--> statement-breakpoint
-ALTER TABLE `__new_flow_node_executions` RENAME TO `flow_node_executions`;--> statement-breakpoint
-PRAGMA foreign_keys=ON;--> statement-breakpoint
-CREATE INDEX `idx_fne_invocation` ON `flow_node_executions` (`invocation_id`);--> statement-breakpoint
-CREATE INDEX `idx_fne_exited` ON `flow_node_executions` (`exited_at`);
+CREATE UNIQUE INDEX IF NOT EXISTS `idx_cron_ticks_job_window` ON `cron_ticks` (`job_id`,`scheduled_at`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_cron_ticks_job` ON `cron_ticks` (`job_id`);
