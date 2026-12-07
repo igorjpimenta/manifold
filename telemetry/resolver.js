@@ -2,20 +2,17 @@
 // order: the lineage table, the session grammar, then external joins
 // (flow_runs, cron jobs.json).
 
-import path from "node:path";
 import { getSharedDb } from "../state/db.js";
-import os from "node:os";
 import fs from "node:fs";
 import { resolveDataDir, runtimeDbPath } from "../state/paths.js";
 import { classify, agentIdOf } from "./grammar.js";
 import { execAll } from "./http-helpers.js";
 
-// The cron path is the harness's own jobs.json — an external join, not a
-// manifold store.
+// The cron join is harness-owned: default off (null), a harness that wants
+// cron attribution injects its own jobs.json path.
 const FLOWS_DB_PATH = runtimeDbPath(resolveDataDir());
-const CRON_JSON_PATH = path.join(os.homedir(), ".openclaw", "cron", "jobs.json");
 
-export function makeResolver({ store, flowsDbPath = FLOWS_DB_PATH, cronJsonPath = CRON_JSON_PATH } = {}) {
+export function makeResolver({ store, flowsDbPath = FLOWS_DB_PATH, cronJsonPath = null } = {}) {
   let flowsByPrefix = null;
   let cronJobs = null;
   let lastFlowsLoadTs = 0;
@@ -46,7 +43,7 @@ export function makeResolver({ store, flowsDbPath = FLOWS_DB_PATH, cronJsonPath 
   function loadCron() {
     if (cronJobs && Date.now() - lastCronLoadTs < CRON_TTL_MS) return;
     cronJobs = new Map();
-    if (!fs.existsSync(cronJsonPath)) return;
+    if (!cronJsonPath || !fs.existsSync(cronJsonPath)) return;
     try {
       const doc = JSON.parse(fs.readFileSync(cronJsonPath, "utf8"));
       for (const j of (doc?.jobs || [])) if (j?.id) cronJobs.set(j.id, j);
