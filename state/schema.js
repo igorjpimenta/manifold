@@ -416,3 +416,41 @@ export const costByCall = sqliteTable('cost_by_call', {
   index('idx_cost_session').on(table.sessionId),
 ]);
 
+
+// Native cron schedules live in manifold's own store — never the harness's
+// jobs.json. cron_jobs is the declaration; cron_ticks is the per-window
+// ledger. UNIQUE(job_id, scheduled_at) means the same window can never be
+// claimed twice, even across restarts: that constraint, not an authority
+// flag, is what makes a double-fire impossible.
+export const cronJobs = sqliteTable('cron_jobs', {
+  id:             text('id').primaryKey(),
+  pipelineId:     text('pipeline_id').references(() => pipelines.id, { onDelete: 'set null' }),
+  name:           text('name').notNull(),
+  cronExpr:       text('cron_expr').notNull(),
+  timezone:       text('timezone').notNull().default('UTC'),
+  enabled:        integer('enabled').notNull().default(1),
+  argsJson:       text('args_json').notNull().default('{}'),
+  catchupPolicy:  text('catchup_policy').notNull().default('skip'),
+  missGraceS:     integer('miss_grace_s').notNull().default(300),
+  nextRunAt:      integer('next_run_at'),
+  lastTickAt:     integer('last_tick_at'),
+  lastStatus:     text('last_status'),
+  createdAt:      integer('created_at').notNull(),
+  updatedAt:      integer('updated_at').notNull(),
+}, (table) => [
+  uniqueIndex('idx_cron_jobs_pipeline_name').on(table.pipelineId, table.name),
+  index('idx_cron_jobs_next').on(table.enabled, table.nextRunAt),
+]);
+
+export const cronTicks = sqliteTable('cron_ticks', {
+  id:          text('id').primaryKey(),
+  jobId:       text('job_id').notNull().references(() => cronJobs.id, { onDelete: 'cascade' }),
+  scheduledAt: integer('scheduled_at').notNull(),
+  status:      text('status').notNull(),
+  flowId:      text('flow_id'),
+  reason:      text('reason'),
+  decidedAt:   integer('decided_at').notNull(),
+}, (table) => [
+  uniqueIndex('idx_cron_ticks_job_window').on(table.jobId, table.scheduledAt),
+  index('idx_cron_ticks_job').on(table.jobId),
+]);
