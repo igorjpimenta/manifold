@@ -90,7 +90,11 @@ describe("createRunTurn — the turn", () => {
     const { runTurn } = createRunTurn({ getRuntime: () => null, logger, toolResults });
     await assert.rejects(
       () => runTurn({ session: "k", message: "x" }),
-      (err) => err instanceof GatewayHandoffNeeded,
+      // Name, not instanceof: a symlinked install can instantiate this
+      // class twice (package specifier vs relative path), so identity
+      // fails for the genuine error. executor.js duck-types for the
+      // same reason.
+      (err) => err?.name === "GatewayHandoffNeeded",
     );
   });
 

@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
 import { mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
-import os from "node:os";
 import { tmpdir } from "node:os";
 import { createMockApi, createMockRes, createMockReq } from "../../helpers/mock-api.js";
 
@@ -158,10 +157,6 @@ describe("registerDiscussHandlers — resolveDiscussTarget roster-backed identit
 
 describe("registerDiscussHandlers — handleDiscuss builds ctx.state via assembleState()", () => {
   const testFlowId = `unit-test-discuss-${Date.now()}`;
-
-  after(async () => {
-    await rm(path.join(os.homedir(), ".openclaw", "discuss-turns", testFlowId), { recursive: true, force: true }).catch(() => {});
-  });
 
   test("promptBuilder receives ctx.state from assembleState(), called with this flow's runStore/nodeExecutionsStore/baseState", async () => {
     assembleStateCalls = [];
@@ -442,10 +437,6 @@ describe("registerDiscussHandlers — apply-draft invariant", () => {  test("han
 
 describe("registerDiscussHandlers — resolveDiscussTarget harness-owned ids", () => {
   const testFlowId = `unit-test-discuss-harness-id-${Date.now()}`;
-
-  after(async () => {
-    await rm(path.join(os.homedir(), ".openclaw", "discuss-sessions"), { recursive: true, force: true }).catch(() => {});
-  });
 
   function gateFlow() {
     return {
