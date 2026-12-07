@@ -8,9 +8,8 @@ import { resolveDataDir, runtimeDbPath } from "../state/paths.js";
 import { classify, agentIdOf } from "./grammar.js";
 import { execAll } from "./http-helpers.js";
 
-// flow_runs lives in manifold's own store. The cron join is harness-owned:
-// core defaults it to off (null) and never reaches into the harness home —
-// a harness that wants cron attribution injects its own jobs.json path.
+// The cron join is harness-owned: default off (null), a harness that wants
+// cron attribution injects its own jobs.json path.
 const FLOWS_DB_PATH = runtimeDbPath(resolveDataDir());
 
 export function makeResolver({ store, flowsDbPath = FLOWS_DB_PATH, cronJsonPath = null } = {}) {

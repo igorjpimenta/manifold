@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 // import-check.mjs — two seams, one script:
 //   1. no tracked source file may import through an absolute `file://` URL.
-//   2. no CORE file may reach the harness home: os.homedir() / HOME /
-//      USERPROFILE appear only in state/paths.js (the store-home seam,
-//      MANIFOLD_DATA_DIR) and plugins/** (harness adapters, harness-internal).
+//   2. core never reaches the harness home: os.homedir() / HOME /
+//      USERPROFILE appear only in state/paths.js and plugins/**.
 //
 // A `file://` specifier is absolute by construction (no relative form), so an
 // absolute one only resolves on the machine that wrote it — and in local test
@@ -11,10 +10,9 @@
 // indistinguishable from a committed one. CI checks out only the commit, so
 // the check runs where the bug first becomes visible.
 //
-// The home-directory rule is the same idea one level up: core must never
-// default into the harness's files (sessions, transcripts, cron jobs).
-// The seam holds by construction, not convention — a stray homedir read
-// fails here instead of shipping a silent harness dependency.
+// A defaulted home-directory read ships a silent harness dependency — the
+// file exists on the author's machine, so nothing fails until another
+// harness runs without it. The rule above fails that here instead.
 //
 // Scans import/export/require specifier positions:
 //   import x from "file://…" | import "file://…" | import("file://…")
@@ -27,8 +25,8 @@ import { readFileSync } from "node:fs";
 const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?|\brequire\s*\()\s*[`"']file:\/\//;
 const HOME_REACH = /\bos\.homedir\s*\(|process\.env\.(HOME|USERPROFILE)/;
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*|#)/;
-// state/paths.js OWNS the home-directory seam; plugins/** ARE the harness;
-// test/** may stage fixtures (never shipped).
+// Only these own home-directory access: the store seam and the harness
+// adapters. Tests stage fixtures; everything else injects paths.
 const HOME_ALLOWED = (rel) =>
   rel === "state/paths.js" || rel.startsWith("plugins/") || rel.startsWith("test/");
 
