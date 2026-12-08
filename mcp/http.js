@@ -16,6 +16,8 @@ import { TOOL_DEFS, createManifoldToolHandlers } from "./tools.js";
 import { resolveIdentity, identitySessionKey, assertDeclaration } from "./identity.js";
 import { toolErrorResult } from "./stdio.js";
 
+export const DEFAULT_MCP_PORT = 44304;
+
 function fieldFromJson(schema) {
   if (!schema || typeof schema !== "object") return z.unknown();
   if (schema.enum && Array.isArray(schema.enum)) return z.enum(schema.enum);
@@ -61,7 +63,7 @@ export async function startMcpHttpServer({ ops, port = null, host = "127.0.0.1",
   if (!bearer || bearer.trim() === "") {
     throw new Error("manifold: serve --mcp http refuses without MANIFOLD_BEARER. Set a bearer token in the environment.");
   }
-  const listenPort = port ?? 38293;
+  const listenPort = port ?? DEFAULT_MCP_PORT;
   const sessions = new Map();
 
   async function sessionFor(req, base) {

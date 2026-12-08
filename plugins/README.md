@@ -91,8 +91,8 @@ In `~/.openclaw/openclaw.json`, alongside the plugin id:
 Calls arrive as `mcp__manifold__manifold_start` etc. A companion stamps
 `_meta.manifold` (agent+session) per call — unstamped calls fail at the
 boundary, never as poison downstream. Remote daemon instead:
-`manifold serve --mcp http` (`MANIFOLD_BEARER` required) behind TLS,
-same tools, same stamps.
+`manifold serve --mcp http` (default `127.0.0.1:44304`, `MANIFOLD_BEARER`
+required) behind TLS, same tools, same stamps.
 
 ### generic clients
 
