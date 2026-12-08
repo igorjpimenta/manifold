@@ -181,9 +181,9 @@ export async function createCronStore({ dbPath = defaultDbPath(), logger } = {})
     try {
       return await withSharedWrite(dbPath, async () => {
         const inserted = await db.insert(cronTicks).values({
-          id: randomUUID(), jobId, scheduledAt,
+          jobId, scheduledAt,
           status: "claimed", decidedAt: Date.now(),
-        }).onConflictDoNothing().returning({ id: cronTicks.id });
+        }).onConflictDoNothing().returning({ jobId: cronTicks.jobId });
         return inserted.length > 0;
       });
     } catch (err) {

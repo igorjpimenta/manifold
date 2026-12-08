@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createClient } from "@libsql/client";
 import { createCronStore } from "../../../state/cron-store.js";
 
 let dir, dbPath, store;
@@ -96,6 +97,15 @@ describe("claimTick — one window fires once", () => {
   it("markTick records the outcome and the job's last status", async () => {
     const j = await store.upsertJob(job());
     await store.claimTick({ jobId: j.id, scheduledAt: 1000 });
+    // ticks.flow_id references flow_runs: the flow must exist first, which
+    // the firing path guarantees (it starts the flow, then marks the tick).
+    const client = createClient({ url: `file:${dbPath}` });
+    try {
+      await client.execute({
+        sql: "INSERT INTO flow_runs (flow_id, status, created_at, updated_at) VALUES (?, ?, ?, ?)",
+        args: ["f-1", "running", 1, 1],
+      });
+    } finally { client.close(); }
     await store.markTick({ jobId: j.id, scheduledAt: 1000, status: "fired", flowId: "f-1" });
     const [tick] = await store.listTicks(j.id);
     assert.equal(tick.status, "fired");

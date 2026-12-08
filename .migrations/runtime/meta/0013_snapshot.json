@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "14510073-130a-491a-9974-dde1ac566f52",
+  "id": "35cbaa96-9293-4765-b2f2-239ad3417be2",
   "prevId": "785b4882-4300-48e1-a9b3-72aadeab76f4",
   "tables": {
     "cost_by_call": {
@@ -341,7 +341,7 @@
           "name": "pipeline_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "name": {
@@ -463,7 +463,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -474,13 +474,6 @@
     "cron_ticks": {
       "name": "cron_ticks",
       "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
         "job_id": {
           "name": "job_id",
           "type": "text",
@@ -524,23 +517,7 @@
           "autoincrement": false
         }
       },
-      "indexes": {
-        "idx_cron_ticks_job_window": {
-          "name": "idx_cron_ticks_job_window",
-          "columns": [
-            "job_id",
-            "scheduled_at"
-          ],
-          "isUnique": true
-        },
-        "idx_cron_ticks_job": {
-          "name": "idx_cron_ticks_job",
-          "columns": [
-            "job_id"
-          ],
-          "isUnique": false
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "cron_ticks_job_id_cron_jobs_id_fk": {
           "name": "cron_ticks_job_id_cron_jobs_id_fk",
@@ -554,9 +531,30 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "cron_ticks_flow_id_flow_runs_flow_id_fk": {
+          "name": "cron_ticks_flow_id_flow_runs_flow_id_fk",
+          "tableFrom": "cron_ticks",
+          "tableTo": "flow_runs",
+          "columnsFrom": [
+            "flow_id"
+          ],
+          "columnsTo": [
+            "flow_id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
+      "compositePrimaryKeys": {
+        "cron_ticks_job_id_scheduled_at_pk": {
+          "columns": [
+            "job_id",
+            "scheduled_at"
+          ],
+          "name": "cron_ticks_job_id_scheduled_at_pk"
+        }
+      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     },

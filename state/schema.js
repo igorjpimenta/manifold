@@ -421,10 +421,18 @@ export const costByCall = sqliteTable('cost_by_call', {
 // jobs.json. cron_jobs is the declaration; cron_ticks is the per-window
 // ledger. UNIQUE(job_id, scheduled_at) means the same window can never be
 // claimed twice, even across restarts: that constraint, not an authority
-// flag, is what makes a double-fire impossible.
+// flag, is what makes a double-fire impossible. Ticks carry no surrogate
+// id — the composite PK is the claim key, so the hot INSERT path pays for
+// one index, not two, and the PK's leftmost column already covers
+// WHERE job_id lookups (no secondary index needed).
+// next_run_at is the scheduler cursor (NULL bootstraps the first window);
+// last_tick_at/last_status mirror the latest tick for listJobs without a
+// per-job join and survive tick pruning — last_tick_at is wall-clock
+// completion, not MAX(scheduled_at), so it is not derivable from the
+// ledger alone.
 export const cronJobs = sqliteTable('cron_jobs', {
   id:             text('id').primaryKey(),
-  pipelineId:     text('pipeline_id').references(() => pipelines.id, { onDelete: 'set null' }),
+  pipelineId:     text('pipeline_id').notNull().references(() => pipelines.id, { onDelete: 'cascade' }),
   name:           text('name').notNull(),
   cronExpr:       text('cron_expr').notNull(),
   timezone:       text('timezone').notNull().default('UTC'),
@@ -443,14 +451,12 @@ export const cronJobs = sqliteTable('cron_jobs', {
 ]);
 
 export const cronTicks = sqliteTable('cron_ticks', {
-  id:          text('id').primaryKey(),
   jobId:       text('job_id').notNull().references(() => cronJobs.id, { onDelete: 'cascade' }),
   scheduledAt: integer('scheduled_at').notNull(),
   status:      text('status').notNull(),
-  flowId:      text('flow_id'),
+  flowId:      text('flow_id').references(() => flowRuns.flowId, { onDelete: 'set null' }),
   reason:      text('reason'),
   decidedAt:   integer('decided_at').notNull(),
 }, (table) => [
-  uniqueIndex('idx_cron_ticks_job_window').on(table.jobId, table.scheduledAt),
-  index('idx_cron_ticks_job').on(table.jobId),
+  primaryKey({ columns: [table.jobId, table.scheduledAt] }),
 ]);
