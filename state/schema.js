@@ -417,15 +417,12 @@ export const costByCall = sqliteTable('cost_by_call', {
 ]);
 
 
-// Native cron schedules live in manifold's own store — never the harness's
-// jobs.json. UNIQUE(job_id, scheduled_at) is the double-fire guard: one
-// INSERT claims a window, restarts included. Ticks carry no surrogate id —
-// the composite PK is the claim key, so the hot path pays for one index,
-// not two (its leftmost column already covers WHERE job_id, no secondary
-// index needed). next_run_at is the scheduler cursor, NULL until the first
-// window is computed; last_tick_at (wall-clock completion, not
-// MAX(scheduled_at)) and last_status mirror the latest tick so listJobs
-// needs no join and survives tick pruning.
+// Native cron lives in manifold's own store — never the harness's jobs.json.
+// (job_id, scheduled_at) is the double-fire guard and the claim key: no
+// surrogate id, no secondary index — the PK's leftmost column already
+// covers WHERE job_id, so don't add one. next_run_at is the scheduler
+// cursor; last_tick_at is wall-clock completion, not MAX(scheduled_at),
+// so the read cache survives tick pruning.
 export const cronJobs = sqliteTable('cron_jobs', {
   id:             text('id').primaryKey(),
   pipelineId:     text('pipeline_id').notNull().references(() => pipelines.id, { onDelete: 'cascade' }),
