@@ -1,8 +1,6 @@
-// cron-store.js — native schedule declarations + per-window tick ledger
-// (runtime.sqlite). A job is (pipeline, name); the tick ledger's
-// UNIQUE(job_id, scheduled_at) is the double-fire guard — claiming a window
-// is one INSERT OR IGNORE, so the winner is whoever's row lands first and
-// every later claim for that window is a no-op, crash or no crash.
+// Native schedules + per-window tick ledger (runtime.sqlite). Claiming is
+// one INSERT OR IGNORE on (job_id, scheduled_at): the constraint, not a
+// lock, picks the winner, so restarts and second gateways can't double-fire.
 
 import { mkdirSync } from "node:fs";
 import { eq, and, lte, desc } from "drizzle-orm";
@@ -26,7 +24,6 @@ export async function createCronStore({ dbPath = defaultDbPath(), logger } = {})
     ({ db, client } = await getSharedDb(dbPath));
   } catch (err) {
     logger?.warn?.(`manifold cron-store: failed to open DB: ${err?.message ?? err}`);
-    // No-op shim so callers don't need to null-check.
     return {
       async upsertJob() { return null; },
       async getJob() { return null; },
@@ -57,9 +54,7 @@ export async function createCronStore({ dbPath = defaultDbPath(), logger } = {})
     };
   }
 
-  // Insert-or-update on (pipeline_id, name): re-declaring a job updates
-  // its expression in place and keeps its id, so in-flight ticks and
-  // lineage stay joined to the same row.
+  // Update in place: the id must survive re-declaration, ticks stay joined to it.
   async function upsertJob({ pipelineId, name, cronExpr, timezone = "UTC", enabled = true, args = {}, catchupPolicy = "skip", missGraceS = 300 } = {}) {
     if (!pipelineId || !name || !cronExpr) return null;
     if (!VALID_CATCHUP.has(catchupPolicy)) return null;
@@ -72,9 +67,7 @@ export async function createCronStore({ dbPath = defaultDbPath(), logger } = {})
     };
     try {
       return await withSharedWrite(dbPath, async () => {
-        // Parent row first: pipelines is registry-owned, so a stub keeps
-        // the FK honest without claiming registry semantics (run-store
-        // does the same for flow_runs).
+        // pipelines is registry-owned: stub only the FK, never registry fields.
         await db.insert(pipelines).values({
           id: pipelineId, name: pipelineId, createdAt: now, updatedAt: now,
         }).onConflictDoNothing();
@@ -118,9 +111,7 @@ export async function createCronStore({ dbPath = defaultDbPath(), logger } = {})
     }
   }
 
-  // Jobs the tick loop must look at: enabled with a computed next run at
-  // or before now. Jobs with no nextRunAt yet are due immediately so the
-  // loop computes their first window instead of stranding them.
+  // No nextRunAt yet counts as due: the loop derives the first window from it.
   async function listDue(now = Date.now()) {
     try {
       const rows = await db.select().from(cronJobs).where(eq(cronJobs.enabled, 1));
@@ -172,10 +163,7 @@ export async function createCronStore({ dbPath = defaultDbPath(), logger } = {})
     }
   }
 
-  // Claim a window: true when this call's row landed, false when the
-  // window was already claimed (earlier tick, restarted loop, second
-  // gateway). One statement — the UNIQUE(job_id, scheduled_at) index,
-  // not application locking, decides the winner.
+  // No locking: the UNIQUE index decides the winner (see schema).
   async function claimTick({ jobId, scheduledAt } = {}) {
     if (!jobId || scheduledAt == null) return false;
     try {

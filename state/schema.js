@@ -418,18 +418,14 @@ export const costByCall = sqliteTable('cost_by_call', {
 
 
 // Native cron schedules live in manifold's own store — never the harness's
-// jobs.json. cron_jobs is the declaration; cron_ticks is the per-window
-// ledger. UNIQUE(job_id, scheduled_at) means the same window can never be
-// claimed twice, even across restarts: that constraint, not an authority
-// flag, is what makes a double-fire impossible. Ticks carry no surrogate
-// id — the composite PK is the claim key, so the hot INSERT path pays for
-// one index, not two, and the PK's leftmost column already covers
-// WHERE job_id lookups (no secondary index needed).
-// next_run_at is the scheduler cursor (NULL bootstraps the first window);
-// last_tick_at/last_status mirror the latest tick for listJobs without a
-// per-job join and survive tick pruning — last_tick_at is wall-clock
-// completion, not MAX(scheduled_at), so it is not derivable from the
-// ledger alone.
+// jobs.json. UNIQUE(job_id, scheduled_at) is the double-fire guard: one
+// INSERT claims a window, restarts included. Ticks carry no surrogate id —
+// the composite PK is the claim key, so the hot path pays for one index,
+// not two (its leftmost column already covers WHERE job_id, no secondary
+// index needed). next_run_at is the scheduler cursor, NULL until the first
+// window is computed; last_tick_at (wall-clock completion, not
+// MAX(scheduled_at)) and last_status mirror the latest tick so listJobs
+// needs no join and survives tick pruning.
 export const cronJobs = sqliteTable('cron_jobs', {
   id:             text('id').primaryKey(),
   pipelineId:     text('pipeline_id').notNull().references(() => pipelines.id, { onDelete: 'cascade' }),

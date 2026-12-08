@@ -1,5 +1,3 @@
-// cron-store.test.js — native schedule declarations + the per-window claim
-// ledger. Every test opens an isolated DB file, never the shared store.
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -97,8 +95,7 @@ describe("claimTick — one window fires once", () => {
   it("markTick records the outcome and the job's last status", async () => {
     const j = await store.upsertJob(job());
     await store.claimTick({ jobId: j.id, scheduledAt: 1000 });
-    // ticks.flow_id references flow_runs: the flow must exist first, which
-    // the firing path guarantees (it starts the flow, then marks the tick).
+    // flow_runs parent must exist first (FK): production starts the flow, then marks.
     const client = createClient({ url: `file:${dbPath}` });
     try {
       await client.execute({
