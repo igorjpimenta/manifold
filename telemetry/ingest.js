@@ -76,7 +76,7 @@ async function applyCostUsage(event, { store, resolver, getBroadcast, logger, em
   if (!usage || typeof usage !== "object") return;
   const provider = event?.provider ?? null;
   const model = event?.model ?? null;
-  const cost = resolveCost({ provider, model, usage });
+  const cost = resolveCost({ usage, cost: event?.cost });
   if (!cost || typeof cost.total !== "number") return;
 
   const session = event?.session ?? null;

@@ -41,6 +41,37 @@ describe("translateHook", () => {
     assert.deepEqual(event.usage, usage);
   });
 
+  it("passes runner-stamped usage.cost through as the event cost", () => {
+    const event = translateHook(
+      "before_message_write",
+      { sessionKey: "s1", message: { id: "m1", provider: "p", model: "m", usage: { input: 10, cost: { total: 0.01 } } } },
+      {},
+    );
+    assert.deepEqual(event.cost, { total: 0.01 });
+  });
+
+  it("stamps adapter-computed cost when the runner reports none", () => {
+    const event = translateHook(
+      "before_message_write",
+      { sessionKey: "s1", message: {
+        id: "m1", provider: "openrouter", model: "deepseek/deepseek-v4-flash",
+        usage: { input: 1_000_000, output: 0 },
+      } },
+      {},
+    );
+    assert.equal(event.cost.source, "adapter");
+    assert.ok(event.cost.total > 0, `adapter cost ${event.cost.total}`);
+  });
+
+  it("leaves cost null when neither runner nor table can price", () => {
+    const event = translateHook(
+      "before_message_write",
+      { sessionKey: "s1", message: { id: "m1", provider: "p", model: "m", usage: { input: 10 } } },
+      {},
+    );
+    assert.equal(event.cost, null);
+  });
+
   it("returns null when the hook carries nothing core can use", () => {
     assert.equal(translateHook("before_agent_start", {}, {}), null);
     assert.equal(translateHook("subagent_spawned", {}, {}), null);
