@@ -59,12 +59,12 @@ jobs:
             echo "::error::tag $TAG uses beta.0 — numbering starts at beta.1, beta.0 is rejected by installers"
             exit 1
           fi
-          # CalVer dates are UTC: a 23:30 -0300 merge is already tomorrow.
-          # A tag pushed on the wrong UTC date fails here instead of
-          # shipping a misdated install contract — cut a new tag with
-          # today's date (tags are never rewritten).
+          # CalVer dates are UTC and unpadded (YYYY.M.D): a 23:30 -0300
+          # merge is already tomorrow. Compare against the same shape —
+          # %-m/%-d drop the zero padding date(1) adds by default, which
+          # would reject every tag cut on a single-digit day.
           TAG_DATE="${TAG%%-*}"
-          TODAY_UTC="$(date -u +%Y.%m.%d)"
+          TODAY_UTC="$(date -u +%Y.%-m.%-d)"
           if [[ "$TAG_DATE" != "$TODAY_UTC" ]]; then
             echo "::error::tag date $TAG_DATE is not UTC today ($TODAY_UTC) — re-cut with today's date"
             exit 1
