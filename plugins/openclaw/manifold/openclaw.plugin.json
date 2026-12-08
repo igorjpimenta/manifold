@@ -30,17 +30,6 @@
         "minimum": 1024,
         "maximum": 65535
       },
-      "discuss": {
-        "type": "object",
-        "description": "Discuss defaults. Used when a blocked gate node does not declare its own discuss.agent.",
-        "additionalProperties": false,
-        "properties": {
-          "defaultAgent": {
-            "type": "string",
-            "description": "Default agent for gate discuss sessions. Used when the blocked gate node does not declare its own discuss.agent."
-          }
-        }
-      },
       "globalConcurrency": {
         "type": "integer",
         "minimum": 1,

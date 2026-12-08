@@ -173,13 +173,12 @@ describe("buildCoreEnv", () => {
 
   it("forwards optional config only when set", () => {
     const env = buildCoreEnv({
-      userCfg: { pipelinesDir: "/pipes", ownerSessionKey: "owner", globalConcurrency: 4, discuss: { defaultAgent: "main" } },
+      userCfg: { pipelinesDir: "/pipes", ownerSessionKey: "owner", globalConcurrency: 4 },
       ...common, ...base,
     });
     assert.equal(env.MANIFOLD_PIPELINES_DIR, "/pipes");
     assert.equal(env.MANIFOLD_OWNER_SESSION_KEY, "owner");
     assert.equal(env.MANIFOLD_GLOBAL_CONCURRENCY, "4");
-    assert.equal(env.MANIFOLD_DISCUSS_DEFAULT_AGENT, "main");
 
     const bare = buildCoreEnv({ userCfg: {}, ...common, ...base });
     assert.equal(bare.MANIFOLD_PIPELINES_DIR, undefined);

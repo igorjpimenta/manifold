@@ -43,7 +43,6 @@ function makeDeps(api, overrides = {}) {
     store: { get: () => null, list: () => [] },
     pipelinesRef: { value: new Map() },
     emit: async () => ({ ok: true }),
-    discussDefaultAgent: null,
     runDiscussTurn: async () => ({ status: 500, body: { ok: false, code: "not_bound" } }),
     sessions,
     discussStore: {

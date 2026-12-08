@@ -86,7 +86,6 @@ export function buildCoreEnv({
   };
   if (userCfg.pipelinesDir) env.MANIFOLD_PIPELINES_DIR = userCfg.pipelinesDir;
   if (userCfg.ownerSessionKey) env.MANIFOLD_OWNER_SESSION_KEY = userCfg.ownerSessionKey;
-  if (userCfg.discuss?.defaultAgent) env.MANIFOLD_DISCUSS_DEFAULT_AGENT = userCfg.discuss.defaultAgent;
   if (userCfg.globalConcurrency) env.MANIFOLD_GLOBAL_CONCURRENCY = String(userCfg.globalConcurrency);
   return env;
 }

@@ -1,45 +1,4 @@
 
-export function stringifyMessageContent(content) {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    return content
-      .filter((c) => c?.type === "text" || typeof c?.text === "string")
-      .map((c) => c.text ?? "")
-      .join("\n");
-  }
-  return "";
-}
-
-// Discuss JSONL rows → [{isOperator, text, ts}], protocol headers/footers
-// stripped from user turns, <draft> tags from assistant turns.
-export function filterDiscussHistoryMessages(msgs) {
-  const toEpochMs = (v) => {
-    if (v == null) return null;
-    if (typeof v === "number") return Number.isFinite(v) ? v : null;
-    const n = Date.parse(String(v));
-    return Number.isFinite(n) ? n : null;
-  };
-  const out = [];
-  for (const m of msgs) {
-    if (m?.role !== "user" && m?.role !== "assistant") continue;
-    let text = stringifyMessageContent(m.content);
-    if (m.role === "user") {
-      const split = text.split(/\n\n---\n\n/);
-      if (split.length >= 2) text = split.slice(1).join("\n\n---\n\n");
-      if (/^##/.test(text)) {
-        const parts = text.split(/\n\n\n+/);
-        if (parts.length >= 2) text = parts[parts.length - 1];
-      }
-      text = text.replace(/\n*\[discuss-protocol\][\s\S]*$/, "").trim();
-      if (text) out.push({ isOperator: true, text, ts: toEpochMs(m.timestamp) });
-    } else {
-      text = text.replace(/<draft>[\s\S]*?<\/draft>/g, "").trim();
-      if (text) out.push({ isOperator: false, text, ts: toEpochMs(m.timestamp) });
-    }
-  }
-  return out;
-}
-
 // Skips a primary in billing cooldown when a healthy fallback exists.
 export function selectDiscussProvider({ primarySpec, chain, isCooldown }) {
   const resolveRef = (ref) => {

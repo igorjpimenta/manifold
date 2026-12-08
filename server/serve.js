@@ -110,7 +110,6 @@ export function resolveServeConfig({ env = process.env } = {}) {
     config: {
       pipelinesDir,
       ownerSessionKey: env.MANIFOLD_OWNER_SESSION_KEY || undefined,
-      discussDefaultAgent: env.MANIFOLD_DISCUSS_DEFAULT_AGENT || null,
       dashboardEnabled: env.MANIFOLD_DASHBOARD_ENABLED !== "false",
       dashboardPort: Number(env.MANIFOLD_DASHBOARD_PORT) || DEFAULT_DASHBOARD_PORT,
       dashboardHost: env.MANIFOLD_DASHBOARD_HOST || DEFAULT_DASHBOARD_HOST,

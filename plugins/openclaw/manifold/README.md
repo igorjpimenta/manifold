@@ -37,7 +37,6 @@ core runtime version alongside it.
 | `dashboardEnabled` | `true` | boot the dashboard with the engine |
 | `dashboardPort` / `dashboardHost` | `44300` / `127.0.0.1` | dashboard bind |
 | `apiPort` | `44301` | engine API port the adapter spawns against |
-| `discuss.defaultAgent` | — | default agent for gate discuss sessions |
 | `globalConcurrency` | `8` | shared ceiling for agent dispatch, subflow fan-out, and flow-run concurrency |
 
 Requires OpenClaw ≥ 2026.5.6 (declared as `openclaw.compat.openclawMin`).
