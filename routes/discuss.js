@@ -38,8 +38,7 @@ export function registerDiscussHandlers({
   runStore,
   nodeExecutionsStore,
   // Injected gateway adapter, not core state: discuss thread ids come from
-  // the harness (sessions.newDiscussSessionId), never minted here — core
-  // never imports the gateway's session store (same seam as operator.js).
+  // the harness (sessions.newDiscussSessionId), never minted here.
   sessions,
   sessionIndex,
 }) {

@@ -216,7 +216,7 @@ async function _createDiscussStoreImpl({ dbPath = defaultDbPath(), logger } = {}
 
   // Transcript listing builds its discuss entries from these rows so both
   // directions of every dialog-door turn come from this store, keyed by
-  // (flowId, itemId) — never from harness session files.
+  // (flowId, itemId).
   async function listForFlow(flowId) {
     if (!flowId) return [];
     const rows = await db.select().from(discussState)

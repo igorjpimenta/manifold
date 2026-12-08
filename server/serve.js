@@ -27,8 +27,8 @@ function createLogger(prefix) {
   };
 }
 
-// Deterministic discuss thread ids — core names the thread, the harness
-// would have minted it. Same flow/gate/item always maps to the same thread.
+// Deterministic discuss thread ids — same flow/gate/item always maps to
+// the same thread.
 export function localSessions() {
   return {
     newDiscussSessionId({ agentId, flowId, gateNodeId, itemId }) {
@@ -70,10 +70,9 @@ export function createHttpRunTurn({ url, token, timeoutMs = 600_000, logger, fet
   };
 }
 
-// Dispatch session ids come from the harness, never from here: POST to the
-// adapter's bridge (same per-boot token as the turn bridge) and pass its
-// answer through verbatim. A bridge that answers nothing is an error, not a
-// cue to fall back on an id this process would have to invent.
+// POST to the adapter's bridge (same per-boot token as the turn bridge) and
+// pass its answer through verbatim. A bridge that answers nothing is an
+// error, not a cue to fall back on an id this process would have to invent.
 export function createHttpSessionId({ url, token, timeoutMs = 5_000, fetchImpl = globalThis.fetch } = {}) {
   return async function newNodeSessionId({ agentId, flowId, nodeId }) {
     const res = await fetchImpl(url, {
