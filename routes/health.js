@@ -1,6 +1,6 @@
 // Liveness plus per-file DB reachability: `ok` is the AND of every check —
 // a degraded database reports ok:false with the failing file named, never a
-// blanket ok over silent rot. No harness contact.
+// blanket ok over silent rot.
 import { createRequire } from "node:module";
 import { checkDb } from "../state/db-health.js";
 import { resolveStorePaths } from "../state/paths.js";

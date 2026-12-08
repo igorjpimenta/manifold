@@ -1,7 +1,7 @@
 export const REVISION_RETRY_LIMIT = 5;
 
-// Always resolves null — core never reads harness homes, so callers fall
-// back to their default detail.
+// No session-detail source in core — always null; callers fall back to
+// their default detail.
 export async function fetchSessionError(session) {
   void session;
   return null;

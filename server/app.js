@@ -1,8 +1,7 @@
 // createManifoldApp() assembles the app outside any harness: stores,
 // executor, pipelines watcher, revival, HTTP routes, dashboard — returned as
 // an ordered service list. Host supplies what only a harness has: logger,
-// runTurn, sessions, getBroadcast, recordSpawn. Core never touches a gateway
-// API object, so `manifold serve` boots it with no knowledge of a harness.
+// runTurn, sessions, getBroadcast, recordSpawn.
 
 import { createPipelinesLoader } from "../engine/loader.js";
 import { createStateStore } from "../state/state-store.js";
@@ -113,7 +112,6 @@ export function createManifoldApp({ host, config = {} } = {}) {
   const discussStore = createDiscussStore({ logger, dbPath: runtimeDbPath });
   const _sessionIndexPromise = createSessionIndex({ logger, dbPath: runtimeDbPath });
   const sessionIndex = {
-    // Harness-owned session ids pass through verbatim — no edge translation.
     record(data) { return _sessionIndexPromise.then((si) => si.record({ ...data })); },
     recordThread(data) { return _sessionIndexPromise.then((si) => si.recordThread({ ...data })); },
     findThread(flowId, gateNodeId, itemId) { return _sessionIndexPromise.then(si => si.findThread(flowId, gateNodeId, itemId)); },
@@ -272,7 +270,6 @@ export function createManifoldApp({ host, config = {} } = {}) {
     discussStore,
     runStore,
     nodeExecutionsStore,
-    // Discuss thread ids come from the harness, never minted in core.
     sessions: host.sessions,
     sessionIndex,
   });
