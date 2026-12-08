@@ -417,7 +417,6 @@ export const costByCall = sqliteTable('cost_by_call', {
 ]);
 
 
-// Native cron lives in manifold's own store — never the harness's jobs.json.
 // (job_id, scheduled_at) is the double-fire guard and the claim key: no
 // surrogate id, no secondary index — the PK's leftmost column already
 // covers WHERE job_id, so don't add one. next_run_at is the scheduler
