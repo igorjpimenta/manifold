@@ -169,16 +169,6 @@ export default definePluginEntry({
         type: "string",
         description: "Override the URL the core posts agent turns to (defaults to this gateway's /api/manifold/turn).",
       },
-      discuss: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          defaultAgent: {
-            type: "string",
-            description: "Default agent for gate discuss sessions when the gate declares none.",
-          },
-        },
-      },
       globalConcurrency: {
         type: "integer",
         minimum: 1,

@@ -66,5 +66,43 @@ describe("elev discuss handlers — stamped caller identity", () => {
     assert.equal(body.code, "invalid_body");
     assert.match(body.error, /session, agentId/);
   });
+
+  it("handleDiscuss: sessions adapter without resolveDiscussModel → 503", async () => {
+    const { api } = createMockApi();
+    api.runtime = {
+      agent: {
+        resolveAgentWorkspaceDir: () => "/tmp",
+        runEmbeddedAgent: async () => ({ meta: { finalAssistantVisibleText: "unreachable" } }),
+      },
+    };
+    const { handleDiscuss } = createDiscussHandler({ api, sessions: {} });
+    const { status, body } = await handleDiscuss({ flowId: "f", session: "s", agentId: "a", text: "hi" });
+    assert.equal(status, 503);
+    assert.equal(body.code, "sessions_resolve_unavailable");
+  });
+
+  it("handleDiscuss: model comes from sessions.resolveDiscussModel", async () => {
+    const { api } = createMockApi();
+    let seen = null;
+    api.runtime = {
+      agent: {
+        resolveAgentWorkspaceDir: () => "/tmp",
+        runEmbeddedAgent: async (p) => { seen = p; return { meta: { finalAssistantVisibleText: "hello" } }; },
+      },
+    };
+    const sessions = {
+      resolveDiscussModel: async ({ modelOverride }) => ({ primarySpec: modelOverride ?? "", chain: [] }),
+      isProviderCooldown: () => false,
+    };
+    const discussStore = { readPending: async () => null };
+    const { handleDiscuss } = createDiscussHandler({ api, sessions, discussStore });
+    const { status, body } = await handleDiscuss({
+      flowId: "f", session: "s", agentId: "a", text: "hi", modelOverride: "anthropic/m",
+    });
+    assert.equal(status, 200);
+    assert.equal(body.reply, "hello");
+    assert.equal(seen.provider, "anthropic");
+    assert.equal(seen.model, "m");
+  });
 });
 

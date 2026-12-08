@@ -125,6 +125,15 @@ describe("localSessions", () => {
     assert.equal(await sessions.resolveAgentEffectiveModelPrimary(null, "a"), null);
     assert.equal(sessions.isProviderCooldown("a", "anthropic"), false);
   });
+
+  it("resolveDiscussModel: override wins, else empty, never a table", async () => {
+    const sessions = localSessions();
+    assert.deepEqual(
+      await sessions.resolveDiscussModel({ modelOverride: "anthropic/m" }),
+      { primarySpec: "anthropic/m", chain: [] },
+    );
+    assert.deepEqual(await sessions.resolveDiscussModel({}), { primarySpec: "", chain: [] });
+  });
 });
 
 describe("createHttpSessionId", () => {

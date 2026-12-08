@@ -35,6 +35,9 @@ export function localSessions() {
       return `manifold:discuss:${flowId}:${gateNodeId ?? "flow"}:${itemId ?? "0"}:${agentId ?? "agent"}`;
     },
     // No harness model table: the caller's modelOverride wins, else default.
+    async resolveDiscussModel({ modelOverride } = {}) {
+      return { primarySpec: modelOverride ?? "", chain: [] };
+    },
     async resolveAgentEffectiveModelPrimary() { return null; },
     isProviderCooldown() { return false; },
   };

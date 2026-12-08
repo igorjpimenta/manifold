@@ -43,20 +43,17 @@ export function createDiscussHandler({
     if (!agentRuntime?.runEmbeddedAgent) {
       return { status: 503, body: { ok: false, code: "agent_runtime_unavailable", error: "agent runtime not bound" } };
     }
+    if (typeof sessions?.resolveDiscussModel !== "function") {
+      return { status: 503, body: { ok: false, code: "sessions_resolve_unavailable", error: "sessions adapter does not resolve discuss models" } };
+    }
+    const { primarySpec, chain } = await sessions.resolveDiscussModel({ config: api.config, agentId, modelOverride }) ?? {};
+    const isCooldown = (p) => sessions.isProviderCooldown(agentId, p);
     const itemIdForDraft = typeof body.itemId === "string" ? body.itemId : null;
     const systemPrompt = typeof body.systemPrompt === "string" ? body.systemPrompt : null;
     const startedAt = Date.now();
     try {
       const workspaceDir = agentRuntime.resolveAgentWorkspaceDir(api.config, agentId)
         ?? agentRuntime.resolveAgentWorkspaceDir(api.config);
-      const primarySpec = modelOverride ?? await sessions.resolveAgentEffectiveModelPrimary(api.config, agentId) ?? "";
-      const _agentCfg = !modelOverride && (api.config?.agents?.list ?? []).find((a) => a?.id === agentId);
-      const _modelCfg = _agentCfg ? (_agentCfg?.model ?? api.config?.agents?.defaults?.model) : null;
-      const chain = (_modelCfg && typeof _modelCfg === "object")
-        ? [_modelCfg.primary, ...(Array.isArray(_modelCfg.fallbacks) ? _modelCfg.fallbacks : [])]
-            .filter((r) => typeof r === "string" && r.length > 0)
-        : [];
-      const isCooldown = (p) => sessions.isProviderCooldown(agentId, p);
       const { provider: activeProvider, model: activeModel } = selectDiscussProvider({
         primarySpec, chain, isCooldown,
       });
