@@ -17,6 +17,24 @@ export async function resolveAgentEffectiveModelPrimary(config, agentId) {
   return resolveAgentEffectiveModelPrimary(config, agentId);
 }
 
+// Discuss model table for one agent: the caller's override wins, else the
+// gateway's effective model; the fallback chain comes from the harness
+// `agents` config. Core never reads `config.agents` itself.
+export async function resolveDiscussModel({ config, agentId, modelOverride } = {}) {
+  const primarySpec = modelOverride
+    ?? await resolveAgentEffectiveModelPrimary(config, agentId)
+    ?? "";
+  const agentCfg = !modelOverride
+    ? (config?.agents?.list ?? []).find((a) => a?.id === agentId)
+    : null;
+  const modelCfg = agentCfg ? (agentCfg?.model ?? config?.agents?.defaults?.model) : null;
+  const chain = (modelCfg && typeof modelCfg === "object")
+    ? [modelCfg.primary, ...(Array.isArray(modelCfg.fallbacks) ? modelCfg.fallbacks : [])]
+        .filter((r) => typeof r === "string" && r.length > 0)
+    : [];
+  return { primarySpec, chain };
+}
+
 function usageStatsOf(agentId) {
   for (const fp of authPaths(agentId)) {
     try {

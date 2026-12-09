@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   newDiscussSessionId,
   newNodeSessionId,
+  resolveDiscussModel,
 } from "../../../../../plugins/openclaw/manifold/sessions.js";
 
 let prevHome;
@@ -67,5 +68,15 @@ describe("newNodeSessionId", () => {
     const id = newNodeSessionId({ agentId: "a/b", flowId: "abcdef01-x", nodeId: "n:ode z" });
     assert.ok(!id.includes("/") && !id.includes(" "), id);
     assert.ok(id.startsWith("agent:a_b:manifold:"), id);
+  });
+});
+
+describe("resolveDiscussModel", () => {
+  it("override wins without touching the agents table", async () => {
+    const config = { agents: { list: [{ id: "a", model: { primary: "other/x", fallbacks: ["other/y"] } }] } };
+    assert.deepEqual(
+      await resolveDiscussModel({ config, agentId: "a", modelOverride: "anthropic/m" }),
+      { primarySpec: "anthropic/m", chain: [] },
+    );
   });
 });

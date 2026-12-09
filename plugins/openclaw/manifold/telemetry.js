@@ -3,6 +3,7 @@
 // ancestry, budget); this module owns only the harness's field names. Posts
 // are fire-and-forget: a missed event costs one row, a blocked hook costs
 // the harness.
+import { computeCost } from "./pricing.js";
 
 export function translateHook(hook, event, ctx) {
   if (hook === "before_agent_start" || hook === "session_start") {
@@ -31,14 +32,20 @@ export function translateHook(hook, event, ctx) {
     if (!msg || typeof msg !== "object") return null;
     const usage = msg.usage ?? msg?.message?.usage;
     if (!usage || typeof usage !== "object") return null;
+    const provider = msg.provider ?? msg?.message?.provider ?? null;
+    const model = msg.model ?? msg?.message?.model ?? null;
+    const computed = computeCost(provider, model, usage);
     return {
       kind: "cost.usage",
       session: event?.sessionKey ?? ctx?.sessionKey ?? null,
       sessionId: ctx?.sessionId ?? msg.sessionId ?? null,
       messageId: msg.id ?? msg.messageId ?? null,
-      provider: msg.provider ?? msg?.message?.provider ?? null,
-      model: msg.model ?? msg?.message?.model ?? null,
+      provider,
+      model,
       usage,
+      // Runner-stamped actuals win; else the harness rate table. Core
+      // records this verbatim and never prices.
+      cost: usage.cost ?? (computed ? { source: "adapter", ...computed } : null),
       timestamp: msg.timestamp ?? null,
       agentId: ctx?.agentId ?? null,
     };

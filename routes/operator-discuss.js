@@ -1,45 +1,4 @@
 
-export function stringifyMessageContent(content) {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    return content
-      .filter((c) => c?.type === "text" || typeof c?.text === "string")
-      .map((c) => c.text ?? "")
-      .join("\n");
-  }
-  return "";
-}
-
-// Discuss JSONL rows → [{isOperator, text, ts}], protocol headers/footers
-// stripped from user turns, <draft> tags from assistant turns.
-export function filterDiscussHistoryMessages(msgs) {
-  const toEpochMs = (v) => {
-    if (v == null) return null;
-    if (typeof v === "number") return Number.isFinite(v) ? v : null;
-    const n = Date.parse(String(v));
-    return Number.isFinite(n) ? n : null;
-  };
-  const out = [];
-  for (const m of msgs) {
-    if (m?.role !== "user" && m?.role !== "assistant") continue;
-    let text = stringifyMessageContent(m.content);
-    if (m.role === "user") {
-      const split = text.split(/\n\n---\n\n/);
-      if (split.length >= 2) text = split.slice(1).join("\n\n---\n\n");
-      if (/^##/.test(text)) {
-        const parts = text.split(/\n\n\n+/);
-        if (parts.length >= 2) text = parts[parts.length - 1];
-      }
-      text = text.replace(/\n*\[discuss-protocol\][\s\S]*$/, "").trim();
-      if (text) out.push({ isOperator: true, text, ts: toEpochMs(m.timestamp) });
-    } else {
-      text = text.replace(/<draft>[\s\S]*?<\/draft>/g, "").trim();
-      if (text) out.push({ isOperator: false, text, ts: toEpochMs(m.timestamp) });
-    }
-  }
-  return out;
-}
-
 // Skips a primary in billing cooldown when a healthy fallback exists.
 export function selectDiscussProvider({ primarySpec, chain, isCooldown }) {
   const resolveRef = (ref) => {
@@ -84,20 +43,20 @@ export function createDiscussHandler({
     if (!agentRuntime?.runEmbeddedAgent) {
       return { status: 503, body: { ok: false, code: "agent_runtime_unavailable", error: "agent runtime not bound" } };
     }
+    if (typeof sessions?.resolveDiscussModel !== "function") {
+      return { status: 503, body: { ok: false, code: "sessions_resolve_unavailable", error: "sessions adapter does not resolve discuss models" } };
+    }
+    const { primarySpec, chain, cooldownProviders } = await sessions.resolveDiscussModel({ config: api.config, agentId, modelOverride }) ?? {};
+    // Cooldown state arrives over the bridge (sync selector below); the
+    // local check remains as the loopback fallback.
+    const bridgedCooldown = new Set(cooldownProviders ?? []);
+    const isCooldown = (p) => bridgedCooldown.has(p) || sessions.isProviderCooldown(agentId, p);
     const itemIdForDraft = typeof body.itemId === "string" ? body.itemId : null;
     const systemPrompt = typeof body.systemPrompt === "string" ? body.systemPrompt : null;
     const startedAt = Date.now();
     try {
       const workspaceDir = agentRuntime.resolveAgentWorkspaceDir(api.config, agentId)
         ?? agentRuntime.resolveAgentWorkspaceDir(api.config);
-      const primarySpec = modelOverride ?? await sessions.resolveAgentEffectiveModelPrimary(api.config, agentId) ?? "";
-      const _agentCfg = !modelOverride && (api.config?.agents?.list ?? []).find((a) => a?.id === agentId);
-      const _modelCfg = _agentCfg ? (_agentCfg?.model ?? api.config?.agents?.defaults?.model) : null;
-      const chain = (_modelCfg && typeof _modelCfg === "object")
-        ? [_modelCfg.primary, ...(Array.isArray(_modelCfg.fallbacks) ? _modelCfg.fallbacks : [])]
-            .filter((r) => typeof r === "string" && r.length > 0)
-        : [];
-      const isCooldown = (p) => sessions.isProviderCooldown(agentId, p);
       const { provider: activeProvider, model: activeModel } = selectDiscussProvider({
         primarySpec, chain, isCooldown,
       });

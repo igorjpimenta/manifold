@@ -32,7 +32,6 @@ export function registerDiscussHandlers({
   store,
   pipelinesRef,
   emit,
-  discussDefaultAgent,
   runDiscussTurn,
   discussStore,
   runStore,
@@ -97,15 +96,13 @@ export function registerDiscussHandlers({
         }
       }
     }
-    const effectiveDiscuss = (discuss && typeof discuss === "object" && discuss.agent)
-      ? discuss
-      : discussDefaultAgent ? { agent: discussDefaultAgent } : null;
+    const effectiveDiscuss = (discuss && typeof discuss === "object" && discuss.agent) ? discuss : null;
     if (!effectiveDiscuss) {
       return {
         ok: false,
         status: 400,
         code: "discuss_not_supported",
-        error: "this gate's pipeline hasn't opted into discussion (set `discuss: { agent, promptBuilder }` on the gate node, or set `discuss.defaultAgent` in the manifold plugin config in openclaw.json)",
+        error: "this gate declares no discuss agent (set `discuss: { agent }` on the gate node)",
       };
     }
     // Thread identity: the roster (keyed by flow, gate, item) holds what

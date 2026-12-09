@@ -4,7 +4,6 @@
 import { openStore, defaultDbPath } from "./store.js";
 import { makeResolver } from "./resolver.js";
 import { registerCliCommands } from "./cli.js";
-import { resolveCost } from "./pricer.js";
 import { checkBudget, initCapStore } from "./budget-alert.js";
 import { registerHttpRoutes } from "./http.js";
 import { applyTelemetryEvent } from "./ingest.js";

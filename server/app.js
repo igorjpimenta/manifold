@@ -73,7 +73,6 @@ export function createManifoldApp({ host, config = {} } = {}) {
   const pipelinesDir = config.pipelinesDir;
   if (!pipelinesDir) throw new Error("createManifoldApp: config.pipelinesDir is required");
   const ownerSessionKey = config.ownerSessionKey || DEFAULT_OWNER_SESSION_KEY;
-  const discussDefaultAgent = typeof config.discussDefaultAgent === "string" ? config.discussDefaultAgent : null;
   const dashboardEnabled = config.dashboardEnabled !== false;
   const dashboardPort = Number.isInteger(config.dashboardPort) ? config.dashboardPort : DEFAULT_DASHBOARD_PORT;
   const dashboardHost = config.dashboardHost || DEFAULT_DASHBOARD_HOST;
@@ -265,7 +264,6 @@ export function createManifoldApp({ host, config = {} } = {}) {
     store,
     pipelinesRef,
     emit: emitCanonical,
-    discussDefaultAgent,
     runDiscussTurn,
     discussStore,
     runStore,

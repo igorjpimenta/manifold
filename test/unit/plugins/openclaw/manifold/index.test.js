@@ -44,6 +44,7 @@ describe("adapter registration", () => {
     entry.register(api);
     assert.deepEqual(routes.map((r) => r.path).sort(), [
       "/api/manifold/_elev/turn",
+      "/api/manifold/discuss-model",
       "/api/manifold/session",
       "/api/manifold/turn",
     ]);
@@ -157,9 +158,53 @@ describe("session-id bridge", () => {
   });
 });
 
+describe("discuss-model bridge", () => {
+  function modelRoute() {
+    const { api, routes } = makeApi();
+    entry.register(api);
+    return routes.find((r) => r.path === "/api/manifold/discuss-model");
+  }
+
+  it("is POST-only and needs the per-boot token, like the session bridge", async () => {
+    const route = modelRoute();
+    const notPost = createMockRes();
+    await route.handler(fakeReq({ method: "GET" }), notPost);
+    assert.equal(notPost.statusCode, 405);
+    const untokenized = createMockRes();
+    await route.handler(fakeReq({ authorization: "Bearer not-the-token", body: { agentId: "a" } }), untokenized);
+    assert.equal(untokenized.statusCode, 401);
+  });
+
+  it("refuses a body without agentId instead of resolving for nobody", async () => {
+    const route = modelRoute();
+    const res = createMockRes();
+    await route.handler(
+      fakeReq({ authorization: `Bearer ${process.env.MANIFOLD_TURN_TOKEN}`, body: {} }),
+      res,
+    );
+    assert.equal(res.statusCode, 400);
+  });
+
+  it("resolves the caller's override without touching the gateway", async () => {
+    const route = modelRoute();
+    const res = createMockRes();
+    await route.handler(
+      fakeReq({
+        authorization: `Bearer ${process.env.MANIFOLD_TURN_TOKEN}`,
+        body: { agentId: "a", modelOverride: "anthropic/m" },
+      }),
+      res,
+    );
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(JSON.parse(res.body), {
+      ok: true, primarySpec: "anthropic/m", chain: [], cooldownProviders: [],
+    });
+  });
+});
+
 describe("buildCoreEnv", () => {
   const base = { baseEnv: { PATH: "/bin", HOME: "/home/u" } };
-  const common = { coreApiPort: 44301, turnUrl: "http://127.0.0.1:18789/api/manifold/turn", turnToken: "tok", sessionUrl: "http://127.0.0.1:18789/api/manifold/session", dashboardPort: 44300, dashboardHost: "127.0.0.1" };
+  const common = { coreApiPort: 44301, turnUrl: "http://127.0.0.1:18789/api/manifold/turn", turnToken: "tok", sessionUrl: "http://127.0.0.1:18789/api/manifold/session", modelUrl: "http://127.0.0.1:18789/api/manifold/discuss-model", dashboardPort: 44300, dashboardHost: "127.0.0.1" };
 
   it("carries the harness identity and the bridge credentials", () => {
     const env = buildCoreEnv({ userCfg: {}, ...common, ...base });
@@ -167,19 +212,19 @@ describe("buildCoreEnv", () => {
     assert.equal(env.MANIFOLD_API_PORT, "44301");
     assert.equal(env.MANIFOLD_TURN_URL, common.turnUrl);
     assert.equal(env.MANIFOLD_SESSION_URL, common.sessionUrl);
+    assert.equal(env.MANIFOLD_MODEL_URL, common.modelUrl);
     assert.equal(env.MANIFOLD_TURN_TOKEN, "tok");
     assert.equal(env.PATH, "/bin");
   });
 
   it("forwards optional config only when set", () => {
     const env = buildCoreEnv({
-      userCfg: { pipelinesDir: "/pipes", ownerSessionKey: "owner", globalConcurrency: 4, discuss: { defaultAgent: "main" } },
+      userCfg: { pipelinesDir: "/pipes", ownerSessionKey: "owner", globalConcurrency: 4 },
       ...common, ...base,
     });
     assert.equal(env.MANIFOLD_PIPELINES_DIR, "/pipes");
     assert.equal(env.MANIFOLD_OWNER_SESSION_KEY, "owner");
     assert.equal(env.MANIFOLD_GLOBAL_CONCURRENCY, "4");
-    assert.equal(env.MANIFOLD_DISCUSS_DEFAULT_AGENT, "main");
 
     const bare = buildCoreEnv({ userCfg: {}, ...common, ...base });
     assert.equal(bare.MANIFOLD_PIPELINES_DIR, undefined);

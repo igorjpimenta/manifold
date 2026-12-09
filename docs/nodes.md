@@ -221,30 +221,10 @@ WS dialog door
 the client sends `{type:"message", flowId, itemId, text}` frames and gets
 back `{type:"ack"}`, then `{type:"reply"}` (or `{type:"error"}`).
 
-**Global default** — set `discuss.defaultAgent` in the adapter config
-(OpenClaw: `openclaw.json`)
-so every gate in every pipeline gets a discuss agent without declaring
-its own `discuss` block:
-
-```json
-{
-  "plugins": {
-    "entries": {
-      "manifold": {
-        "enabled": true,
-        "config": {
-          "discuss": {
-            "defaultAgent": "main"
-          }
-        }
-      }
-    }
-  }
-}
-```
-
-**Per-gate override** — add a `discuss` block on the gate node to use a
-different agent or inject context into every session turn:
+**Every gate declares its own agent** — a gate with no `discuss` block
+gets no discuss session: the route rejects with `discuss_not_supported`.
+There is no global default; an undeclared gate is rejected, never assigned
+a silent agent.
 
 ```js
 GATE: {
@@ -267,7 +247,7 @@ GATE: {
 },
 ```
 
-Without the `discuss` block (and no global default), the Inbox hides
+Without the `discuss` block, the Inbox hides
 the Discuss row entirely. Gates that aren't reachable for chat behave
 exactly as before — Approve / Deny / Edit & approve / Cancel only.
 
@@ -282,7 +262,7 @@ exactly as before — Approve / Deny / Edit & approve / Cancel only.
 | Draft proposal | A `discuss.component` event carrying a draft payload — a connected client surfaces an Apply affordance. |
 | Meta proposal | A `discuss.component` event carrying a fields payload — updates the chip row on connected clients. |
 | subflow (sub-node gate) | Gates inside `flow.nodes` opt in identically. `resolveDiscussTarget` walks `subflow` parents and picks the first `kind: "human-gate"` sub-node with a `discuss` block. |
-| Resolution order | Stamped session → node `discuss.agent` → adapter `discuss.defaultAgent`. |
+| Resolution order | Stamped session → node `discuss.agent`. No fallback. |
 | History | `GET /manifold/runs/<flowId>/discuss?itemId=...` returns message history and pending components for cold-reconnect. |
 
 **Pipeline authors:** `promptBuilder` is your contract surface. Inline the

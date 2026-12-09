@@ -125,6 +125,15 @@ describe("localSessions", () => {
     assert.equal(await sessions.resolveAgentEffectiveModelPrimary(null, "a"), null);
     assert.equal(sessions.isProviderCooldown("a", "anthropic"), false);
   });
+
+  it("resolveDiscussModel: override wins, else empty, never a table", async () => {
+    const sessions = localSessions();
+    assert.deepEqual(
+      await sessions.resolveDiscussModel({ modelOverride: "anthropic/m" }),
+      { primarySpec: "anthropic/m", chain: [] },
+    );
+    assert.deepEqual(await sessions.resolveDiscussModel({}), { primarySpec: "", chain: [] });
+  });
 });
 
 describe("createHttpSessionId", () => {
@@ -174,6 +183,40 @@ describe("createHostSessions", () => {
 
   it("has no dispatch mint when no bridge is advertised — the node must declare its own", () => {
     assert.equal(createHostSessions({}).newNodeSessionId, undefined);
+  });
+
+  it("resolves discuss models through the bridge when the harness advertises one", async () => {
+    let seen = null;
+    const sessions = createHostSessions({
+      modelUrl: "http://127.0.0.1:18789/api/manifold/discuss-model",
+      token: "tok",
+      fetchImpl: async (url, init) => {
+        seen = { url, init };
+        return { ok: true, status: 200, json: async () => ({ ok: true, primarySpec: "b/m2", chain: ["a/m1", "b/m2"], cooldownProviders: ["a"] }) };
+      },
+    });
+    assert.deepEqual(await sessions.resolveDiscussModel({ agentId: "a", modelOverride: null }), {
+      primarySpec: "b/m2", chain: ["a/m1", "b/m2"], cooldownProviders: ["a"],
+    });
+    assert.equal(seen.url, "http://127.0.0.1:18789/api/manifold/discuss-model");
+    assert.equal(seen.init.headers.authorization, "Bearer tok");
+    assert.deepEqual(JSON.parse(seen.init.body), { agentId: "a", modelOverride: null });
+  });
+
+  it("fails the turn instead of inventing a model when the bridge errors", async () => {
+    const sessions = createHostSessions({
+      modelUrl: "http://127.0.0.1:18789/api/manifold/discuss-model",
+      fetchImpl: async () => ({ ok: false, status: 502, json: async () => ({ ok: false, error: "boom" }) }),
+    });
+    await assert.rejects(() => sessions.resolveDiscussModel({ agentId: "a" }), /model bridge failed.*boom/);
+  });
+
+  it("loops back locally when no model bridge is advertised", async () => {
+    const sessions = createHostSessions({});
+    assert.deepEqual(
+      await sessions.resolveDiscussModel({ modelOverride: "x/y" }),
+      { primarySpec: "x/y", chain: [] },
+    );
   });
 });
 

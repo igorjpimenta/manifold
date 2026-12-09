@@ -35,14 +35,18 @@ export function localSessions() {
       return `manifold:discuss:${flowId}:${gateNodeId ?? "flow"}:${itemId ?? "0"}:${agentId ?? "agent"}`;
     },
     // No harness model table: the caller's modelOverride wins, else default.
+    async resolveDiscussModel({ modelOverride } = {}) {
+      return { primarySpec: modelOverride ?? "", chain: [] };
+    },
     async resolveAgentEffectiveModelPrimary() { return null; },
     isProviderCooldown() { return false; },
   };
 }
 
-export function createHostSessions({ sessionUrl = null, token = null, fetchImpl } = {}) {
+export function createHostSessions({ sessionUrl = null, modelUrl = null, token = null, fetchImpl } = {}) {
   const sessions = localSessions();
   if (sessionUrl) sessions.newNodeSessionId = createHttpSessionId({ url: sessionUrl, token, fetchImpl });
+  if (modelUrl) sessions.resolveDiscussModel = createHttpDiscussModel({ url: modelUrl, token, fetchImpl });
   return sessions;
 }
 
@@ -67,6 +71,33 @@ export function createHttpRunTurn({ url, token, timeoutMs = 600_000, logger, fet
       throw new Error(`manifold: agent turn failed: ${detail}`);
     }
     return { text: payload.text ?? "", runId: payload.runId ?? null, usage: payload.usage ?? null, toolResult: payload.toolResult ?? null };
+  };
+}
+
+// POST to the adapter's model bridge (same per-boot token as the turn and
+// session bridges) and pass its answer through verbatim. Harness model and
+// cooldown state cross the process boundary here, never in-process.
+export function createHttpDiscussModel({ url, token, timeoutMs = 5_000, fetchImpl = globalThis.fetch } = {}) {
+  return async function resolveDiscussModel({ agentId, modelOverride } = {}) {
+    const res = await fetchImpl(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ agentId, modelOverride: modelOverride ?? null }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || payload?.ok === false) {
+      const detail = payload?.error ?? `HTTP ${res.status}`;
+      throw new Error(`manifold: harness model bridge failed for agent "${agentId}": ${detail}`);
+    }
+    return {
+      primarySpec: payload.primarySpec ?? "",
+      chain: Array.isArray(payload.chain) ? payload.chain : [],
+      cooldownProviders: Array.isArray(payload.cooldownProviders) ? payload.cooldownProviders : [],
+    };
   };
 }
 
@@ -110,7 +141,6 @@ export function resolveServeConfig({ env = process.env } = {}) {
     config: {
       pipelinesDir,
       ownerSessionKey: env.MANIFOLD_OWNER_SESSION_KEY || undefined,
-      discussDefaultAgent: env.MANIFOLD_DISCUSS_DEFAULT_AGENT || null,
       dashboardEnabled: env.MANIFOLD_DASHBOARD_ENABLED !== "false",
       dashboardPort: Number(env.MANIFOLD_DASHBOARD_PORT) || DEFAULT_DASHBOARD_PORT,
       dashboardHost: env.MANIFOLD_DASHBOARD_HOST || DEFAULT_DASHBOARD_HOST,
@@ -120,6 +150,7 @@ export function resolveServeConfig({ env = process.env } = {}) {
     apiHost: env.MANIFOLD_API_HOST || DEFAULT_API_HOST,
     turnUrl: env.MANIFOLD_TURN_URL || null,
     sessionUrl: env.MANIFOLD_SESSION_URL || null,
+    modelUrl: env.MANIFOLD_MODEL_URL || null,
     turnToken: env.MANIFOLD_TURN_TOKEN || null,
     bearer: env.MANIFOLD_BEARER || null,
   };
@@ -144,7 +175,7 @@ export async function serve({ env = process.env, logger: injectedLogger = null }
     runTurn: createHttpRunTurn({ url: cfg.turnUrl, token: cfg.turnToken, logger }),
     // A harness that advertises a session bridge mints dispatch ids; without
     // one, agent nodes must declare their own session or the dispatch refuses.
-    sessions: createHostSessions({ sessionUrl: cfg.sessionUrl, token: cfg.turnToken }),
+    sessions: createHostSessions({ sessionUrl: cfg.sessionUrl, modelUrl: cfg.modelUrl, token: cfg.turnToken }),
     getBroadcast: () => null,
   };
 
