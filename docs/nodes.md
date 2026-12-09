@@ -10,7 +10,7 @@ The unit-level half of manifold: the four node kinds, subflow fan-out, and the a
 | `agent`             | `agent`, `promptBuilder(state)`, `applyResult(state, output)`. Optional `circuitBreaker: true` — see *Circuit breaker* below. | `stateUpdate`          | normal edge                               |
 | `subflow`           | `selector(state) => Item[]`, `flow: { nodes, edges }` (required — no other shape). Never set `.groupId` — it's always the node's own id; the loader throws if you set it. See *Subflow nodes (childFlows)* below for the full authoring guide. | one real child `flow_runs` per item; parent blocks (`waitJson.kind:"children-pending"`) until every sibling child is terminal, then auto-resumes **if `mode` is satisfied** — otherwise the parent is failed directly, with a real retryable `failure_events` row | normal edge, once all children terminal and `mode` satisfied |
 | `human-gate`        | `pendingSelector(state) => Item[]`. Each item is `string` *or* `{ id: string, reason?, hint?, text?, editable? }` — see *Human-gate pending item shape* below | sets `waitJson`; flow → `blocked` | resumes via the dashboard GateForm or the `manifold_approve` MCP tool |
-| `gate`              | `pendingSelector` + `approvalRequestBuilder`. Channel-agnostic per-item gate. Delivery is consumer-side: the engine broadcasts `manifold.gate.opened` / `manifold.gate.closed` over its event stream with the full payload, and each host decides how to surface it (OpenClaw: Inbox, Live Activity, …). Optional `discuss: { agent, promptBuilder }` opts the gate into a discuss surface — see *Per-gate discuss opt-in*. | sets `waitJson` (`pending: string[]`, `items: [{itemId, requestPayload}]`) | resumes via any channel's resolver call into `gate-resolver.recordItemDecision` |
+| `gate`              | `pendingSelector` + `approvalRequestBuilder`. Channel-agnostic per-item gate. Delivery is consumer-side: the engine broadcasts `manifold.gate.opened` / `manifold.gate.closed` over its event stream with the full payload, and each host decides how to surface it (OpenClaw: Inbox, Live Activity, …). Resolved by a human operator; `discuss: { agent, promptBuilder }` optionally attaches a helper chat (context gathering and draft proposals, never the resolver) — see *Per-gate discuss opt-in*. | sets `waitJson` (`pending: string[]`, `items: [{itemId, requestPayload}]`) | resumes via any channel's resolver call into `gate-resolver.recordItemDecision` |
 
 A `code`-then-`agent` fallback (deterministic primary path, LLM-driven
 recovery leg) is not a distinct node kind — author it as a
@@ -212,14 +212,27 @@ edited result must read from there.
 
 ### Per-gate discuss opt-in
 
-A `human-gate` node can optionally let the operator chat with an agent
-about a pending item before deciding. The chat lives in a dedicated host
-surface (OpenClaw: the Inbox screen) and is transported over the engine's
-WS dialog door
+A `human-gate` node is **operator-owned**: the person decides, and gate
+resolution goes through `gate-resolver.recordItemDecision` — one write
+site, no agent decides because it holds the chat. `discuss` only attaches
+a helper chat to the pending item (context gathering, draft proposals); it
+never records a decision. The target model, the reserved human identity it
+relies on, and the helper-agent transport are recorded in
+[ADR 0001](adr/0001-hitl-operator-owned-gates.md).
+
+The chat lives in a dedicated host surface (OpenClaw: the Inbox screen)
+and is transported over the engine's WS dialog door
 (`ws://<engine-host>:44302/api/dialog?bearer=<MANIFOLD_BEARER>`, port via
 `MANIFOLD_DIALOG_PORT`):
 the client sends `{type:"message", flowId, itemId, text}` frames and gets
 back `{type:"ack"}`, then `{type:"reply"}` (or `{type:"error"}`).
+
+**Transitional:** the helper agent is still declared here or in the
+adapter config below, and a gate with neither declaration has no chat.
+Helper-agent resolution moving to the harness (HTTP bridge with the
+per-boot bearer) is the landing plan in
+[ADR 0001](adr/0001-hitl-operator-owned-gates.md); it is not in the code
+yet.
 
 **Global default** — set `discuss.defaultAgent` in the adapter config
 (OpenClaw: `openclaw.json`)
@@ -282,7 +295,7 @@ exactly as before — Approve / Deny / Edit & approve / Cancel only.
 | Draft proposal | A `discuss.component` event carrying a draft payload — a connected client surfaces an Apply affordance. |
 | Meta proposal | A `discuss.component` event carrying a fields payload — updates the chip row on connected clients. |
 | subflow (sub-node gate) | Gates inside `flow.nodes` opt in identically. `resolveDiscussTarget` walks `subflow` parents and picks the first `kind: "human-gate"` sub-node with a `discuss` block. |
-| Resolution order | Stamped session → node `discuss.agent` → adapter `discuss.defaultAgent`. |
+| Helper resolution order | Stamped session → node `discuss.agent` → adapter `discuss.defaultAgent`. Picks the helper's identity only — the decision is not routed by this table. |
 | History | `GET /manifold/runs/<flowId>/discuss?itemId=...` returns message history and pending components for cold-reconnect. |
 
 **Pipeline authors:** `promptBuilder` is your contract surface. Inline the
