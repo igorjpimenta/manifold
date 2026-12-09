@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import { wrapSubagentKeys } from "./session-keys.js";
-import { newNodeSessionId } from "./sessions.js";
+import { newNodeSessionId, resolveDiscussModel, isProviderCooldown } from "./sessions.js";
 import { invokeElevated } from "@igorjpimenta/manifold/elevation";
 import { createRunTurn } from "./run-turn.js";
 import { createToolResults } from "./tool-results.js";
@@ -32,6 +32,7 @@ const ELEV_TURN_PATH = "/api/manifold/_elev/turn";
 // loopback's timeout is an idle timer, so it must outlast any single turn.
 const ELEV_TURN_TIMEOUT_MS = 3_600_000;
 const SESSION_PATH = "/api/manifold/session";
+const MODEL_PATH = "/api/manifold/discuss-model";
 const MAX_TURN_BODY_BYTES = 1024 * 1024;
 const RESTART_BACKOFF_MS = [2000, 5000, 15000];
 
@@ -71,7 +72,7 @@ function resolveCoreEntry() {
 // rest of the environment passes through untouched (PATH, HOME, the store
 // home env vars an operator set).
 export function buildCoreEnv({
-  userCfg = {}, coreApiPort, turnUrl, turnToken, sessionUrl, dashboardPort, dashboardHost, baseEnv = process.env,
+  userCfg = {}, coreApiPort, turnUrl, turnToken, sessionUrl, modelUrl, dashboardPort, dashboardHost, baseEnv = process.env,
 }) {
   const env = {
     ...baseEnv,
@@ -79,6 +80,7 @@ export function buildCoreEnv({
     MANIFOLD_API_PORT: String(coreApiPort),
     MANIFOLD_TURN_URL: turnUrl,
     MANIFOLD_SESSION_URL: sessionUrl,
+    MANIFOLD_MODEL_URL: modelUrl,
     MANIFOLD_TURN_TOKEN: turnToken,
     MANIFOLD_DASHBOARD_ENABLED: userCfg.dashboardEnabled === false ? "false" : "true",
     MANIFOLD_DASHBOARD_PORT: String(dashboardPort),
@@ -189,6 +191,7 @@ export default definePluginEntry({
     const gatewayPort = Number(process.env.OPENCLAW_GATEWAY_PORT) || DEFAULT_GATEWAY_PORT;
     const turnUrl = userCfg.turnUrl || `http://127.0.0.1:${gatewayPort}${TURN_PATH}`;
     const sessionUrl = `http://127.0.0.1:${gatewayPort}${SESSION_PATH}`;
+    const modelUrl = `http://127.0.0.1:${gatewayPort}${MODEL_PATH}`;
 
     registerManifoldMetaHook(api);
     // The event route checks the operator bearer, which this process already
@@ -306,6 +309,43 @@ export default definePluginEntry({
       },
     });
 
+    // Model resolution belongs to this harness (agents table, auth-state
+    // cooldowns — see sessions.js), so the core asks here over HTTP instead
+    // of reading harness state in-process.
+    api.registerHttpRoute({
+      path: MODEL_PATH,
+      auth: "plugin",
+      match: "exact",
+      handler: async (req, res) => {
+        if (req.method !== "POST") {
+          res.setHeader("allow", "POST");
+          sendJson(res, 405, { ok: false, error: "method not allowed" });
+          return true;
+        }
+        if (!bearerMatches(req.headers?.authorization, turnToken)) {
+          sendJson(res, 401, { ok: false, error: "unauthorized" });
+          return true;
+        }
+        const body = await readJsonBody(req);
+        if (body.error) { sendJson(res, body.status, { ok: false, error: body.error }); return true; }
+        const { agentId, modelOverride } = body.value ?? {};
+        if (!agentId) { sendJson(res, 400, { ok: false, error: "agentId is required" }); return true; }
+        try {
+          const { primarySpec, chain } = await resolveDiscussModel({
+            config: api.config ?? userCfg, agentId, modelOverride: modelOverride ?? null,
+          });
+          const providers = [...new Set(
+            (chain ?? []).map((r) => String(r).split("/")[0]).filter(Boolean),
+          )];
+          const cooldownProviders = providers.filter((p) => isProviderCooldown(agentId, p));
+          sendJson(res, 200, { ok: true, primarySpec, chain, cooldownProviders });
+        } catch (err) {
+          sendJson(res, 502, { ok: false, error: err?.message ?? String(err) });
+        }
+        return true;
+      },
+    });
+
     let child = null;
     let restartTimer = null;
     let stopping = false;
@@ -313,7 +353,7 @@ export default definePluginEntry({
 
     function spawnCore() {
       const env = buildCoreEnv({
-        userCfg, coreApiPort, turnUrl, turnToken, sessionUrl, dashboardPort, dashboardHost,
+        userCfg, coreApiPort, turnUrl, turnToken, sessionUrl, modelUrl, dashboardPort, dashboardHost,
       });
 
       const proc = spawn(process.execPath, [coreEntry, "serve"], {

@@ -46,8 +46,11 @@ export function createDiscussHandler({
     if (typeof sessions?.resolveDiscussModel !== "function") {
       return { status: 503, body: { ok: false, code: "sessions_resolve_unavailable", error: "sessions adapter does not resolve discuss models" } };
     }
-    const { primarySpec, chain } = await sessions.resolveDiscussModel({ config: api.config, agentId, modelOverride }) ?? {};
-    const isCooldown = (p) => sessions.isProviderCooldown(agentId, p);
+    const { primarySpec, chain, cooldownProviders } = await sessions.resolveDiscussModel({ config: api.config, agentId, modelOverride }) ?? {};
+    // Cooldown state arrives over the bridge (sync selector below); the
+    // local check remains as the loopback fallback.
+    const bridgedCooldown = new Set(cooldownProviders ?? []);
+    const isCooldown = (p) => bridgedCooldown.has(p) || sessions.isProviderCooldown(agentId, p);
     const itemIdForDraft = typeof body.itemId === "string" ? body.itemId : null;
     const systemPrompt = typeof body.systemPrompt === "string" ? body.systemPrompt : null;
     const startedAt = Date.now();

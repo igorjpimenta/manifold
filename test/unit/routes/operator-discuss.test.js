@@ -104,5 +104,28 @@ describe("elev discuss handlers — stamped caller identity", () => {
     assert.equal(seen.provider, "anthropic");
     assert.equal(seen.model, "m");
   });
+
+  it("handleDiscuss: bridged cooldownProviders route around a cooled primary", async () => {
+    const { api } = createMockApi();
+    let seen = null;
+    api.runtime = {
+      agent: {
+        resolveAgentWorkspaceDir: () => "/tmp",
+        runEmbeddedAgent: async (p) => { seen = p; return { meta: { finalAssistantVisibleText: "hi" } }; },
+      },
+    };
+    const sessions = {
+      resolveDiscussModel: async () => ({
+        primarySpec: "a/m1", chain: ["a/m1", "b/m2"], cooldownProviders: ["a"],
+      }),
+      isProviderCooldown: () => false,
+    };
+    const discussStore = { readPending: async () => null };
+    const { handleDiscuss } = createDiscussHandler({ api, sessions, discussStore });
+    const { status } = await handleDiscuss({ flowId: "f", session: "s", agentId: "a", text: "hi" });
+    assert.equal(status, 200);
+    assert.equal(seen.provider, "b");
+    assert.equal(seen.model, "m2");
+  });
 });
 
