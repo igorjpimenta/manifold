@@ -81,6 +81,28 @@ export const flowRuns = sqliteTable('flow_runs', {
   index('idx_flow_runs_pipeline_id').on(table.pipelineId),
 ]);
 
+// flow_artifacts — first-class record of an artifact a flow produced or
+// attached (a PR url, a release, a design), replacing the anonymous files
+// ctx.artifact writes. uri is globally unique, not per flow: an artifact
+// is identified by where it lives, so re-attaching the same uri from a
+// second flow resolves to the existing row instead of forking an identity.
+// Deletion is a tombstone (deleted_at), never a hard delete, so a resumed
+// flow can still name what it attached.
+export const flowArtifacts = sqliteTable('flow_artifacts', {
+  id:        text('id').primaryKey(),
+  flowId:    text('flow_id').notNull().references(() => flowRuns.flowId, { onDelete: 'cascade' }),
+  nodeId:    text('node_id'),
+  kind:      text('kind').notNull(),
+  uri:       text('uri').notNull(),
+  sha256:    text('sha256'),
+  label:     text('label'),
+  createdAt: integer('created_at').notNull(),
+  deletedAt: integer('deleted_at'),
+}, (table) => [
+  uniqueIndex('idx_flow_artifacts_uri').on(table.uri),
+  index('idx_flow_artifacts_flow').on(table.flowId),
+]);
+
 export const flowNodeInvocations = sqliteTable('flow_node_invocations', {
   id:         text('id').primaryKey(),
   flowId:     text('flow_id').notNull().references(() => flowRuns.flowId, { onDelete: 'cascade' }),
