@@ -94,10 +94,11 @@ export async function costForRun(flowId, { sinceMs = null, untilMs = null, _dbPa
   return result;
 }
 
-// *Ms fields come from flow_node_executions joined to flow_node_invocations
-// (entered_at/exited_at), not cost_by_call, which has no duration column.
-// Timing covers only the pipeline's own top-level nodes: nodes running inside
-// a subflow's per-item iterations stay null, and the UI renders null as "—".
+// byDay/byRun are the legacy names; perDay/perRun carry the SPA's cost and
+// updatedAt fields. *Ms values come from flow_node_executions, not cost_by_call
+// (no duration column there); nodes inside subflow iterations stay null.
+// runs/succeeded count createdAt-in-window OR cost-in-window, not updatedAt —
+// a mass-touch would otherwise inflate the count.
 export async function costForPipeline(runs, pipelineId, { sinceMs = null, untilMs = null, sinceDays = null, priorWindowMs = null, _dbPath = null } = {}) {
   let resolvedSince = sinceMs;
   if (resolvedSince == null && sinceDays != null && Number.isFinite(sinceDays) && sinceDays > 0) {
@@ -112,9 +113,11 @@ export async function costForPipeline(runs, pipelineId, { sinceMs = null, untilM
 
   const empty = {
     pipelineId, runs: 0, succeeded: 0, total: 0, mean: 0, p50: null, p95: null,
+    meanMs: null, p50Ms: null, p95Ms: null,
     costPerSuccess: null, costPerSuccessPrior: null,
-    byModel: {}, byNode: {}, byDay: [],
-    since: resolvedSince, until: resolvedUntil, byRun: [],
+    byModel: {}, byNode: {}, byDay: [], perDay: [],
+    since: resolvedSince, until: resolvedUntil, byRun: [], perRun: [],
+    msSamples: [], msByDay: {},
   };
   if (mine.length === 0) return empty;
 
@@ -127,8 +130,7 @@ export async function costForPipeline(runs, pipelineId, { sinceMs = null, untilM
   const { client } = await getClient(dbPath);
   const result = await aggregatePipelineCost(client, pipelineId, flowIds, mine, resolvedSince, resolvedUntil);
 
-  // Same-length window right before `resolvedSince`; only meaningful with a
-  // bounded window — an all-time query has no "prior" to compare.
+  // Prior window only exists when the main window is bounded.
   if (priorWindowMs != null && resolvedSince != null) {
     const prior = await aggregatePipelineCost(client, pipelineId, flowIds, mine, resolvedSince - priorWindowMs, resolvedSince);
     result.costPerSuccessPrior = prior.succeeded > 0 ? prior.total / prior.succeeded : null;
@@ -197,8 +199,7 @@ async function aggregatePipelineCost(client, pipelineId, flowIds, mine, sinceMs,
     rnMap.set(nodeId, rnAcc);
   }
 
-  // Separate pass: one row per node EXECUTION versus one cost_by_call row per
-  // LLM call — the two join only at (nodeId, day).
+  // Executions and LLM calls join only at (nodeId, day).
   const nodeExecutionsStore = await getNodeExecutionsStore();
   const timingRows = await nodeExecutionsStore.queryByPipeline({ pipelineId, sinceMs, untilMs });
   const nodeTimingAcc = new Map();
@@ -221,8 +222,6 @@ async function aggregatePipelineCost(client, pipelineId, flowIds, mine, sinceMs,
     dayTimingAcc.set(day, dArr);
   }
 
-  // A run counts if it started in-window OR logged cost in-window (long-running
-  // flows that began earlier). Unbounded window counts everything.
   const gatedRuns = mine.filter((r) => {
     if (sinceMs == null) return true;
     const startedInWindow = (r.createdAt ?? 0) >= sinceMs && (untilMs == null || (r.createdAt ?? 0) <= untilMs);
@@ -253,8 +252,7 @@ async function aggregatePipelineCost(client, pipelineId, flowIds, mine, sinceMs,
 
   const byModel = Object.fromEntries(modelCost);
 
-  // Union of cost nodes and timing nodes: a code node with no LLM calls still
-  // has wall-time, and the UI row filter checks `v.cost > 0 || (v.p50Ms ?? 0) > 0`.
+  // Cost nodes plus timing-only nodes: a code node can have wall-time but no LLM calls.
   const byNode = {};
   const allNodeIds = new Set([...nodeAcc.keys(), ...nodeTimingAcc.keys()]);
   for (const nodeId of allNodeIds) {
@@ -297,11 +295,25 @@ async function aggregatePipelineCost(client, pipelineId, flowIds, mine, sinceMs,
         day,
         total: d?.cost ?? 0,
         runs: d?.runSet.size ?? 0,
+        ms: t ? t.reduce((s, m) => s + m, 0) : 0,
         p50Cost: d ? percentile(d.calls, 50) : null,
         p50Ms: t ? percentile(t, 50) : null,
+        p95Ms: t ? percentile(t, 95) : null,
       };
     })
     .sort((a, b) => a.day.localeCompare(b.day));
+
+  // Raw samples, not percentiles: percentiles of percentiles are invalid.
+  const msSamples = [];
+  for (const acc of nodeTimingAcc.values()) msSamples.push(...acc.durations);
+
+  const perDay = byDay.map((d) => ({
+    day: d.day, cost: d.total, runs: d.runs, ms: d.ms,
+    p50Cost: d.p50Cost, p50Ms: d.p50Ms, p95Ms: d.p95Ms,
+  }));
+  const perRun = byRun.map((r) => ({
+    flowId: r.flowId, status: r.status, updatedAt: r.createdAt, cost: r.total,
+  }));
 
   return {
     pipelineId,
@@ -311,22 +323,31 @@ async function aggregatePipelineCost(client, pipelineId, flowIds, mine, sinceMs,
     mean,
     p50: percentile(runTotals, 50),
     p95: percentile(runTotals, 95),
+    meanMs: msSamples.length > 0 ? msSamples.reduce((s, m) => s + m, 0) / msSamples.length : null,
+    p50Ms: percentile(msSamples, 50),
+    p95Ms: percentile(msSamples, 95),
     costPerSuccess: succeededCount > 0 ? grandTotal / succeededCount : null,
     costPerSuccessPrior: null,
     byModel,
     byNode,
     byDay,
+    perDay,
     since: sinceMs,
     until: untilMs,
     byRun,
+    perRun,
+    msSamples,
+    msByDay: Object.fromEntries([...dayTimingAcc.entries()]),
   };
 }
 
-export async function costForAllPipelines(runs, { sinceMs = null, _dbPath = null } = {}) {
-  const untilMs = sinceMs ? Date.now() : null;
+// Portfolio rollup: legacy summary fields plus the SPA's per-pipeline fields.
+export async function costForAllPipelines(runs, { sinceMs = null, untilMs = null, _dbPath = null } = {}) {
+  const resolvedUntil = untilMs ?? (sinceMs ? Date.now() : null);
 
-  const empty = { sinceMs, untilMs, pipelines: [], total: { spend: 0, runs: 0, succeeded: 0, costPerSuccess: null } };
-  if (!runs || runs.length === 0) return empty;
+  if (!runs || runs.length === 0) {
+    return { sinceMs, untilMs: resolvedUntil, pipelines: [], total: emptyTotal() };
+  }
 
   const flowToPipeline = new Map();
   for (const r of runs) {
@@ -337,12 +358,13 @@ export async function costForAllPipelines(runs, { sinceMs = null, _dbPath = null
   }
 
   const flowIds = [...flowToPipeline.keys()];
-  if (flowIds.length === 0) return empty;
+  if (flowIds.length === 0) {
+    return { sinceMs, untilMs: resolvedUntil, pipelines: [], total: emptyTotal() };
+  }
 
   const dbPath = _dbPath ?? defaultDbPath();
   if (!existsSync(dbPath)) {
-    // DB absent: entries still come from the run list, all zero cost.
-    return _aggregateFromRunsOnly(runs, flowToPipeline, sinceMs, untilMs);
+    return _buildPipelineResult(runs, flowToPipeline, new Map(), sinceMs, resolvedUntil, null);
   }
 
   const { client } = await getClient(dbPath);
@@ -350,7 +372,7 @@ export async function costForAllPipelines(runs, { sinceMs = null, _dbPath = null
   const conditions = [`flow_id IN (${placeholders})`];
   const args = [...flowIds];
   if (sinceMs != null) { conditions.push("ts >= ?"); args.push(sinceMs); }
-  if (untilMs != null) { conditions.push("ts <= ?"); args.push(untilMs); }
+  if (resolvedUntil != null) { conditions.push("ts <= ?"); args.push(resolvedUntil); }
   const where = conditions.join(" AND ");
 
   const { rows } = await client.execute({
@@ -368,16 +390,19 @@ export async function costForAllPipelines(runs, { sinceMs = null, _dbPath = null
     dbFlowCost.set(row.flow_id, row.flow_total ?? 0);
   }
 
-  return _buildPipelineResult(runs, flowToPipeline, dbFlowCost, sinceMs, untilMs);
+  return _buildPipelineResult(runs, flowToPipeline, dbFlowCost, sinceMs, resolvedUntil, dbPath);
 }
 
-// DB had no cost rows: every entry still appears, with zero cost.
-function _aggregateFromRunsOnly(runs, flowToPipeline, sinceMs, untilMs) {
-  const dbFlowCost = new Map();
-  return _buildPipelineResult(runs, flowToPipeline, dbFlowCost, sinceMs, untilMs);
+function emptyTotal() {
+  return {
+    spend: 0, runs: 0, succeeded: 0, costPerSuccess: null,
+    mean: null, p50Cost: null, p95Cost: null,
+    meanMs: null, p50Ms: null, p95Ms: null,
+    perDay: [],
+  };
 }
 
-function _buildPipelineResult(runs, flowToPipeline, dbFlowCost, sinceMs, untilMs) {
+async function _buildPipelineResult(runs, flowToPipeline, dbFlowCost, sinceMs, untilMs, dbPath) {
   const todayStart = (() => {
     const d = new Date();
     return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
@@ -400,9 +425,11 @@ function _buildPipelineResult(runs, flowToPipeline, dbFlowCost, sinceMs, untilMs
     const acc = byPipeline.get(pid) ?? {
       pipelineId: pid, total: 0, runCount: 0,
       succeeded: 0, succeededToday: 0, failedToday: 0, costToday: 0,
+      lastUpdatedAt: null,
     };
     acc.total    += runCost;
     acc.runCount += 1;
+    if ((r.updatedAt ?? 0) > (acc.lastUpdatedAt ?? 0)) acc.lastUpdatedAt = r.updatedAt;
     if (r.status === "succeeded") {
       acc.succeeded++;
       if (isToday) acc.succeededToday++;
@@ -419,23 +446,134 @@ function _buildPipelineResult(runs, flowToPipeline, dbFlowCost, sinceMs, untilMs
     succeededToday: acc.succeededToday,
     failedToday: acc.failedToday,
     costToday: acc.costToday,
+    runs: acc.runCount,
+    succeeded: acc.succeeded,
+    costPerSuccess: acc.succeeded > 0 ? acc.total / acc.succeeded : null,
+    lastUpdatedAt: acc.lastUpdatedAt,
+    meanCost: acc.runCount > 0 ? acc.total / acc.runCount : null,
+    p50Cost: null, p95Cost: null,
+    meanMs: null, p50Ms: null, p95Ms: null,
+    perDay: [],
   }));
   pipelines.sort((a, b) => b.total - a.total);
 
-  const totalSpend = pipelines.reduce((s, p) => s + p.total, 0);
-  const totalRuns = pipelines.reduce((s, p) => s + p.runCount, 0);
-  let allSucceeded = 0;
-  for (const acc of byPipeline.values()) allSucceeded += acc.succeeded;
+  if (dbPath == null) {
+    const totalSpend = pipelines.reduce((s, p) => s + p.total, 0);
+    const totalRuns = pipelines.reduce((s, p) => s + p.runs, 0);
+    const allSucceeded = pipelines.reduce((s, p) => s + p.succeeded, 0);
+    return {
+      sinceMs, untilMs, pipelines,
+      total: {
+        ...emptyTotal(),
+        spend: totalSpend,
+        runs: totalRuns,
+        succeeded: allSucceeded,
+        costPerSuccess: allSucceeded > 0 ? totalSpend / allSucceeded : null,
+        mean: totalRuns > 0 ? totalSpend / totalRuns : null,
+      },
+    };
+  }
+
+  return _enrichPipelineResult({ sinceMs, untilMs, pipelines }, runs, dbPath);
+}
+
+async function _enrichPipelineResult(base, runs, dbPath) {
+  const allRunCosts = [];
+  const runCostsByDay = new Map();
+  const allMs = [];
+  const msByDay = new Map();
+
+  const enriched = [];
+  for (const entry of base.pipelines) {
+    const pc = await costForPipeline(runs, entry.pipelineId, {
+      sinceMs: base.sinceMs, untilMs: base.untilMs, _dbPath: dbPath,
+    });
+
+    const perDay = (pc.byDay ?? []).map((d) => ({
+      day: d.day,
+      cost: d.total ?? 0,
+      runs: d.runs ?? 0,
+      ms: d.ms ?? 0,
+      p50Cost: d.p50Cost ?? null,
+      p50Ms: d.p50Ms ?? null,
+      p95Ms: d.p95Ms ?? null,
+    }));
+
+    for (const run of pc.byRun ?? []) {
+      const cost = run.total ?? 0;
+      allRunCosts.push(cost);
+      if (run.createdAt != null) {
+        const day = dayString(run.createdAt);
+        const arr = runCostsByDay.get(day) ?? [];
+        arr.push(cost);
+        runCostsByDay.set(day, arr);
+      }
+    }
+
+    for (const [day, samples] of Object.entries(pc.msByDay ?? {})) {
+      allMs.push(...samples);
+      const arr = msByDay.get(day) ?? [];
+      arr.push(...samples);
+      msByDay.set(day, arr);
+    }
+
+    enriched.push({
+      ...entry,
+      runs: pc.runs,
+      succeeded: pc.succeeded,
+      costPerSuccess: pc.costPerSuccess,
+      meanCost: pc.runs > 0 ? pc.total / pc.runs : null,
+      p50Cost: pc.p50,
+      p95Cost: pc.p95,
+      meanMs: pc.meanMs ?? null,
+      p50Ms: pc.p50Ms ?? null,
+      p95Ms: pc.p95Ms ?? null,
+      perDay,
+    });
+  }
+
+  const days = new Set([
+    ...runCostsByDay.keys(),
+    ...msByDay.keys(),
+    ...enriched.flatMap((e) => e.perDay.map((d) => d.day)),
+  ]);
+  const perDay = [...days]
+    .map((day) => {
+      let cost = 0, runs = 0, ms = 0;
+      for (const e of enriched) {
+        const d = e.perDay.find((x) => x.day === day);
+        if (!d) continue;
+        cost += d.cost; runs += d.runs; ms += d.ms;
+      }
+      const rc = runCostsByDay.get(day);
+      const mm = msByDay.get(day);
+      return {
+        day, cost, runs, ms,
+        p50Cost: rc ? percentile(rc, 50) : null,
+        p50Ms: mm ? percentile(mm, 50) : null,
+        p95Ms: mm ? percentile(mm, 95) : null,
+      };
+    })
+    .sort((a, b) => a.day.localeCompare(b.day));
+
+  const spend = enriched.reduce((s, e) => s + e.total, 0);
+  const runsTotal = enriched.reduce((s, e) => s + e.runs, 0);
+  const succeeded = enriched.reduce((s, e) => s + e.succeeded, 0);
 
   return {
-    sinceMs,
-    untilMs,
-    pipelines,
+    sinceMs: base.sinceMs,
+    untilMs: base.untilMs,
+    pipelines: enriched,
     total: {
-      spend: totalSpend,
-      runs: totalRuns,
-      succeeded: allSucceeded,
-      costPerSuccess: allSucceeded > 0 ? totalSpend / allSucceeded : null,
+      spend, runs: runsTotal, succeeded,
+      costPerSuccess: succeeded > 0 ? spend / succeeded : null,
+      mean: runsTotal > 0 ? spend / runsTotal : null,
+      p50Cost: percentile(allRunCosts, 50),
+      p95Cost: percentile(allRunCosts, 95),
+      meanMs: allMs.length > 0 ? allMs.reduce((s, m) => s + m, 0) / allMs.length : null,
+      p50Ms: percentile(allMs, 50),
+      p95Ms: percentile(allMs, 95),
+      perDay,
     },
   };
 }

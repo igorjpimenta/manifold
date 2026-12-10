@@ -518,7 +518,9 @@ async function _createRunStoreImpl({ logger, dbPath = defaultDbPath() } = {}) {
         pipelineId:     flowRuns.pipelineId,
         status:         flowRuns.status,
         lastStep:       flowRuns.lastStep,
+        revision:       flowRuns.revision,
         statusReason:   flowRuns.statusReason,
+        waitJson:       flowRuns.waitJson,
         createdAtMs:    flowRuns.createdAt,
         updatedAtMs:    flowRuns.updatedAt,
         endedAtMs:      flowRuns.endedAt,
@@ -533,7 +535,12 @@ async function _createRunStoreImpl({ logger, dbPath = defaultDbPath() } = {}) {
         if (row.displayMetrics != null) {
           try { metrics = JSON.parse(row.displayMetrics); } catch {}
         }
-        return { ...row, displayMetrics: metrics };
+        // TEXT column; decode for waitKind and search's waitJson fields.
+        let wait = null;
+        if (row.waitJson != null) {
+          try { wait = JSON.parse(row.waitJson); } catch {}
+        }
+        return { ...row, waitJson: wait, displayMetrics: metrics };
       });
     },
 

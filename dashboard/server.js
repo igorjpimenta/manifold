@@ -112,13 +112,16 @@ export function createDashboardServer({ writeStore, readStore, failureStore, dis
       pipelineId: resolvedPipelineId,
       runId: flow.stateJson?.runId ?? null,
       status: flow.status,
-      currentStep: flow.currentStep ?? null,
+      currentStep: flow.currentStep ?? flow.lastStep ?? null,
       lastStep: flow.lastStep,
       revision: flow.revision,
       statusReason: flow.statusReason ?? null,
       stateJson: { ...stateWithoutLegacy, gates },
       waitJson: flow.waitJson ?? null,
       errorEntries: failureStore ? await failureStore.queryErrorsByFlow(flow.flowId) : [],
+      createdAt: flow.createdAt ?? null,
+      updatedAt: flow.updatedAt ?? null,
+      endedAt: flow.endedAt ?? null,
       createdAtMs: flow.createdAt ?? null,
       updatedAtMs: flow.updatedAt ?? null,
       endedAtMs: flow.endedAt ?? null,
@@ -143,13 +146,20 @@ export function createDashboardServer({ writeStore, readStore, failureStore, dis
     } catch { return new Map(); }
   }
 
+  // {[groupId]: {[subflowKey]: SubflowData}}; legacy errors column dropped.
   async function fetchSubflows(flowId) {
     try {
       const grouped = await getAllSubflowGroups({
         flowId, runStore: readStore, nodeExecutionsStore: nx(),
       });
-      const subflows = Object.values(grouped).flatMap((group) => Object.values(group));
-      return { subflows };
+      const out = {};
+      for (const [groupId, group] of Object.entries(grouped)) {
+        out[groupId] = {};
+        for (const [key, { errors: _errors, ...rest }] of Object.entries(group)) {
+          out[groupId][key] = rest;
+        }
+      }
+      return out;
     } catch { return {}; }
   }
 
@@ -862,12 +872,14 @@ export function createDashboardServer({ writeStore, readStore, failureStore, dis
 }
 
 async function summariseRun(r, runErrors = []) {
+  const step = resolveDisplayStep(r, runErrors);
   return {
     flowId: r.flowId,
     pipelineId: r.pipelineId ?? r.stateJson?.pipelineId ?? null,
     runId: r.runId ?? r.stateJson?.runId ?? null,
     status: r.status,
-    lastStep: resolveDisplayStep(r, runErrors),
+    currentStep: step,
+    lastStep: step,
     revision: r.revision,
     statusReason: r.statusReason ?? null,
     waitKind: r.waitJson?.kind ?? null,
@@ -895,12 +907,14 @@ function fullRun(r, runErrors = []) {
   // failure_events is the sole store for error history; `stateJson.errors` is
   // the legacy copy.
   const { errors: _errors, ...stateWithoutLegacy } = r.stateJson ?? {};
+  const step = resolveDisplayStep(r, runErrors);
   return {
     flowId: r.flowId,
     pipelineId: r.stateJson?.pipelineId ?? null,
     runId: r.stateJson?.runId ?? null,
     status: r.status,
-    lastStep: resolveDisplayStep(r, runErrors),
+    currentStep: step,
+    lastStep: step,
     revision: r.revision,
     statusReason: r.statusReason ?? null,
     stateJson: stateWithoutLegacy,
