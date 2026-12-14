@@ -14,9 +14,9 @@ is terminal; `human-gate` builds `waitJson` and blocks), and persists the
 outcome — a `stateUpdate` advances and loops again, a thrown error or
 `_error` sentinel fails/blocks the flow, `__end__` runs `runAudit` and
 writes the terminal status (`succeeded`/`failed`/`skipped`). Blocked flows
-resume through the dashboard or `POST /manifold/gate/resolve`; any
-non-terminal flow can be cancelled (`POST /manifold/cancel`, MCP
-`manifold_cancel`, or the dashboard).
+resume through `POST /manifold/gate/resolve`; any
+non-terminal flow can be cancelled (`POST /manifold/cancel` or MCP
+`manifold_cancel`).
 
 
 ## Status transitions
@@ -55,12 +55,12 @@ stateDiagram-v2
 | `succeeded`   | Reached `__end__` cleanly. Terminal.                                                             |
 | `failed`      | A node threw, or an applyResult rejected. Terminal. Also where a bare `ctx.blocked()` call ends up today — see [Nodes → Code-node `ctx` argument](nodes.md#code-node-ctx-argument). |
 | `skipped`     | Pipeline ran but produced no output (nothing to score, all filtered, cap reached). Terminal.     |
-| `cancelled`   | Operator-initiated termination via `POST /manifold/cancel`, MCP `manifold_cancel`, or the dashboard.   |
+| `cancelled`   | Operator-initiated termination via `POST /manifold/cancel` or MCP `manifold_cancel`.             |
 
 
 ## State conventions
 
-Keys the executor writes; the dashboard reads:
+Keys the executor writes; readers consume:
 
 | Key             | Type                                       | Purpose                                                                          |
 | --------------- | ------------------------------------------ | -------------------------------------------------------------------------------- |
@@ -69,9 +69,9 @@ Keys the executor writes; the dashboard reads:
 | `startedAt`     | number (ms epoch)                          | Set at `start`.                                                                  |
 | `endedAt`       | number (ms epoch)                          | Set at terminal transition.                                                      |
 | `args`          | object                                     | The JSON passed via `start --args '…'`. Merged into initial state, not mutable. |
-| `_subflowGroups` | `{ [groupId]: { [subflowKey]: SubflowData } }`     | **Transient, never persisted.** Computed fresh each step by `assembleState()` — dual-mode: real `flow_runs` children for any subflow node, `flow_branches` fallback for flows that have no `flow_runs` children. Pipeline code reads `state._subflowGroups?.GROUP?.[key]?.data?.<subNodeId>`. See `SubflowData` in `dashboard/src/api/types.ts`. |
+| `_subflowGroups` | `{ [groupId]: { [subflowKey]: SubflowData } }`     | **Transient, never persisted.** Computed fresh each step by `assembleState()` — dual-mode: real `flow_runs` children for any subflow node, `flow_branches` fallback for flows that have no `flow_runs` children. Pipeline code reads `state._subflowGroups?.GROUP?.[key]?.data?.<subNodeId>`. |
 
-The dashboard derives the path-trail from `GET
+The path-trail is derived from `GET
 /manifold/runs/:flowId/tree` (`flow_node_invocations`/`flow_node_executions`),
 one row per invocation rather than one entry per dispatch — a retried node
 collapses to a single pill instead of showing consecutive duplicates. Also
@@ -87,7 +87,7 @@ Every node failure (top-level or inside a `subflow`) is recorded to
 served normalized as `errorEntries: [{ nodeId, subflowKey, message, at, executionId, invocationId }]` —
 a top-level field sibling to `stateJson` on `GET /manifold/runs/:flowId`
 and on each row of `GET /manifold/runs/:flowId/subflows`, not something
-nested inside `stateJson`. Dashboard and companion clients render from `errorEntries`, not
+nested inside `stateJson`. Companion clients render from `errorEntries`, not
 from any `state.errors` key.
 
 User-defined keys: anything else. Don't shadow the names above.

@@ -35,15 +35,6 @@ describe("emit — gateway WS", () => {
     assert.equal(broadcast.calls[1].name, "plugin.budget.queue.updated");
   });
 
-  test("dashboard-only kind skips WS without error", async () => {
-    const broadcast = makeBroadcast();
-    const { emit } = createEmitter({ getBroadcast: () => broadcast });
-    const res = await emit("run.created", { flowId: "f" });
-    assert.equal(res.ok, true);
-    assert.deepEqual(res.deliveries, { ws: "skipped" });
-    assert.equal(broadcast.calls.length, 0);
-  });
-
   test("stray incoming type is dropped in favor of kind", async () => {
     const broadcast = makeBroadcast();
     const { emit } = createEmitter({ getBroadcast: () => broadcast });

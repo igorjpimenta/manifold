@@ -1,9 +1,8 @@
-// Shared server-side WebSocket framing for manifold's loopback event servers
-// (events/serve-ws.js, dashboard/server.js): handshake accept,
-// server→client text frames, and client-frame hygiene (ping→pong,
-// close→destroy, everything else consumed and ignored) — so both servers
-// behave identically. No stream/store/routing coupling; attachWsEndpoint
-// only moves bytes for sockets whose upgrade URL matches.
+// Shared server-side WebSocket framing for manifold's loopback event server
+// (events/serve-ws.js): handshake accept, server→client text frames, and
+// client-frame hygiene (ping→pong, close→destroy, everything else consumed
+// and ignored). No stream/store/routing coupling; attachWsEndpoint only moves
+// bytes for sockets whose upgrade URL matches.
 import crypto from "node:crypto";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -34,8 +33,7 @@ export function encodeWsFrame(text) {
 }
 
 // Attach a server→client event door to an existing http server. `match` is
-// the server's own path predicate (dashboard strips its /graph prefix
-// before matching; serve-ws accepts every upgrade target).
+// the server's own path predicate (serve-ws accepts every upgrade target).
 // onConnect(socket, req) runs after the 101 response: send hello frames
 // there, optionally return a tag stored for broadcast filtering.
 // broadcast(obj, visibleTo) encodes once and writes to every open socket

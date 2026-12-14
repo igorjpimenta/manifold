@@ -116,7 +116,6 @@ jobs:
         if: '!cancelled()'
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
-        # `prepare` builds dashboard/dist before the tarball is packed.
         run: npm publish --loglevel http --tag "$( [[ "$TAG" == *-* ]] && echo beta || echo latest )"
 
       - name: Publish openclaw adapter to npm

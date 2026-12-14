@@ -385,7 +385,7 @@ async function _createRunStoreImpl({ logger, dbPath = defaultDbPath() } = {}) {
       } catch { return []; }
     },
 
-    // ── Read-only dashboard/route queries ──
+    // ── Read-only route queries ──
 
     // list() with optional includeChildren flag (default: top-level only).
     async list({ includeChildren = false } = {}) {
@@ -403,7 +403,7 @@ async function _createRunStoreImpl({ logger, dbPath = defaultDbPath() } = {}) {
         .orderBy(desc(flowRuns.updatedAt))).map(mapRow);
     },
 
-    // Additive dashboard data: must degrade to no counts on failure —
+    // Additive route data: must degrade to no counts on failure —
     // GET /manifold/runs renders the runs list whatever this returns, and
     // letting it throw would turn an additive card into a 500 for the
     // whole response.

@@ -114,8 +114,7 @@ event stream verbatim over WebSocket: `{"type":"welcome"}`, then
 one `{"type":"event","event":{...}}` per entry. Track your own seen state —
 reconnecting replays history, so a missed frame costs a re-read, never a
 lost event. No auth in-process: bind localhost or put a bearer-checked
-reverse proxy in front. This is the harness-subscriber door; the dashboard
-has its own live WS feed on the dashboard server.
+reverse proxy in front. This is the harness-subscriber door.
 
 ## generic clients
 

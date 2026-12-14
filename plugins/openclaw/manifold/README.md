@@ -12,8 +12,8 @@ OpenClaw companion for [manifold](https://github.com/igorjpimenta/manifold). Thr
    (`/api/manifold/turn`, `/api/manifold/_elev/turn`, `/api/manifold/session`);
    the WS dialog door itself is served by the engine (`:44302`).
 3. **Spawn and supervise** — starts `manifold serve` as a child (the engine
-   runs the loader, watcher, revival, HTTP API and dashboard inside that
-   process), restarts it on crash, and registers gateway readiness.
+   runs the loader, watcher, revival and HTTP API inside that process),
+   restarts it on crash, and registers gateway readiness.
 
 ## Install
 
@@ -34,8 +34,6 @@ core runtime version alongside it.
 |---|---|---|
 | `pipelinesDir` | `~/.manifold/pipelines` | directory to scan for pipeline definitions |
 | `ownerSessionKey` | `agent:main:explicit:manifold-owner` | session key scoping flow-run ownership |
-| `dashboardEnabled` | `true` | boot the dashboard with the engine |
-| `dashboardPort` / `dashboardHost` | `44300` / `127.0.0.1` | dashboard bind |
 | `apiPort` | `44301` | engine API port the adapter spawns against |
 | `discuss.defaultAgent` | — | default agent for gate discuss sessions |
 | `globalConcurrency` | `8` | shared ceiling for agent dispatch, subflow fan-out, and flow-run concurrency |

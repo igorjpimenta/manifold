@@ -24,7 +24,7 @@ import { buildDiscussPrompt } from "../routes/discuss.js";
 
 const MAX_MESSAGE_BYTES = 1024 * 1024;
 // Inside the 44xxx band manifold reserves for its own listeners (api 44301,
-// dashboard 44300) — a collision can only come from an explicit override.
+// dialog 44302) — a collision can only come from an explicit override.
 export const DEFAULT_DIALOG_PORT = 44302;
 
 function tokensEqual(a, b) {

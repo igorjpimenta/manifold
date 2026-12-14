@@ -23,8 +23,6 @@ import { registerTelemetryHooks } from "./telemetry.js";
 import { registerGatewayReadiness } from "./gateway-readiness.js";
 
 const DEFAULT_CORE_API_PORT = 44301;
-const DEFAULT_DASHBOARD_PORT = 44300;
-const DEFAULT_DASHBOARD_HOST = "127.0.0.1";
 const DEFAULT_GATEWAY_PORT = 18789;
 const TURN_PATH = "/api/manifold/turn";
 const ELEV_TURN_PATH = "/api/manifold/_elev/turn";
@@ -71,7 +69,7 @@ function resolveCoreEntry() {
 // rest of the environment passes through untouched (PATH, HOME, the store
 // home env vars an operator set).
 export function buildCoreEnv({
-  userCfg = {}, coreApiPort, turnUrl, turnToken, sessionUrl, dashboardPort, dashboardHost, baseEnv = process.env,
+  userCfg = {}, coreApiPort, turnUrl, turnToken, sessionUrl, baseEnv = process.env,
 }) {
   const env = {
     ...baseEnv,
@@ -80,9 +78,6 @@ export function buildCoreEnv({
     MANIFOLD_TURN_URL: turnUrl,
     MANIFOLD_SESSION_URL: sessionUrl,
     MANIFOLD_TURN_TOKEN: turnToken,
-    MANIFOLD_DASHBOARD_ENABLED: userCfg.dashboardEnabled === false ? "false" : "true",
-    MANIFOLD_DASHBOARD_PORT: String(dashboardPort),
-    MANIFOLD_DASHBOARD_HOST: dashboardHost,
   };
   if (userCfg.pipelinesDir) env.MANIFOLD_PIPELINES_DIR = userCfg.pipelinesDir;
   if (userCfg.ownerSessionKey) env.MANIFOLD_OWNER_SESSION_KEY = userCfg.ownerSessionKey;
@@ -142,20 +137,6 @@ export default definePluginEntry({
         type: "string",
         description: "Session key used to scope flow_run ownership. Default: agent:main:explicit:manifold-owner",
       },
-      dashboardEnabled: {
-        type: "boolean",
-        description: "Whether the core's read-only dashboard service should boot. Default: true.",
-      },
-      dashboardPort: {
-        type: "integer",
-        minimum: 1024,
-        maximum: 65535,
-        description: `Port the dashboard listens on. Default: ${DEFAULT_DASHBOARD_PORT}.`,
-      },
-      dashboardHost: {
-        type: "string",
-        description: "Host/interface to bind. Default: 127.0.0.1 (loopback only).",
-      },
       apiPort: {
         type: "integer",
         minimum: 1024,
@@ -190,8 +171,6 @@ export default definePluginEntry({
   register: (api) => {
     const userCfg = api.pluginConfig ?? {};
     const coreApiPort = Number.isInteger(userCfg.apiPort) ? userCfg.apiPort : DEFAULT_CORE_API_PORT;
-    const dashboardPort = Number.isInteger(userCfg.dashboardPort) ? userCfg.dashboardPort : DEFAULT_DASHBOARD_PORT;
-    const dashboardHost = userCfg.dashboardHost || DEFAULT_DASHBOARD_HOST;
     const coreEntry = userCfg.coreBinary || resolveCoreEntry();
 
     // Per-gateway-boot secret for the turn bridge: only the child process
@@ -324,7 +303,7 @@ export default definePluginEntry({
 
     function spawnCore() {
       const env = buildCoreEnv({
-        userCfg, coreApiPort, turnUrl, turnToken, sessionUrl, dashboardPort, dashboardHost,
+        userCfg, coreApiPort, turnUrl, turnToken, sessionUrl,
       });
 
       const proc = spawn(process.execPath, [coreEntry, "serve"], {

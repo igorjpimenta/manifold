@@ -11,12 +11,10 @@ import {
 } from "../../../server/serve.js";
 
 describe("resolveServeConfig", () => {
-  it("defaults the API to 44301 and the dashboard to 44300", () => {
+  it("defaults the API to 44301", () => {
     const cfg = resolveServeConfig({ env: { MANIFOLD_DATA_DIR: "/tmp/manifold-cfg-test" } });
     assert.equal(cfg.apiPort, DEFAULT_API_PORT);
-    assert.equal(cfg.config.dashboardPort, 44300);
     assert.equal(cfg.apiHost, "127.0.0.1");
-    assert.equal(cfg.config.dashboardEnabled, true);
   });
 
   it("MANIFOLD_PIPELINES_DIR wins over the store default", () => {
@@ -32,18 +30,12 @@ describe("resolveServeConfig", () => {
         MANIFOLD_DATA_DIR: "/tmp/manifold-cfg-test",
         MANIFOLD_API_PORT: "7500",
         MANIFOLD_API_HOST: "0.0.0.0",
-        MANIFOLD_DASHBOARD_PORT: "7501",
-        MANIFOLD_DASHBOARD_HOST: "0.0.0.0",
-        MANIFOLD_DASHBOARD_ENABLED: "false",
         MANIFOLD_TURN_URL: "http://127.0.0.1:18789/api/manifold/turn",
         MANIFOLD_TURN_TOKEN: "tok",
       },
     });
     assert.equal(cfg.apiPort, 7500);
     assert.equal(cfg.apiHost, "0.0.0.0");
-    assert.equal(cfg.config.dashboardPort, 7501);
-    assert.equal(cfg.config.dashboardHost, "0.0.0.0");
-    assert.equal(cfg.config.dashboardEnabled, false);
     assert.equal(cfg.turnUrl, "http://127.0.0.1:18789/api/manifold/turn");
     assert.equal(cfg.turnToken, "tok");
   });

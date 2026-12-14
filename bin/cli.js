@@ -9,7 +9,7 @@ import { startWsServer, DEFAULT_WS_PORT } from "../events/serve-ws.js";
 
 const USAGE = `usage: manifold <command>
 
-  serve [--pipelines-dir DIR]          boot the manifold app (API, executor, dashboard)
+  serve [--pipelines-dir DIR]          boot the manifold app (API, executor)
   serve --mcp stdio|http [--port N] [--host H] [--pipelines-dir DIR]
                                        serve the pipeline tools over MCP stdio or Streamable HTTP
                                        (stdio harness from MANIFOLD_HARNESS env only; agent+session stamped per call;

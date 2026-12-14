@@ -159,7 +159,7 @@ describe("session-id bridge", () => {
 
 describe("buildCoreEnv", () => {
   const base = { baseEnv: { PATH: "/bin", HOME: "/home/u" } };
-  const common = { coreApiPort: 44301, turnUrl: "http://127.0.0.1:18789/api/manifold/turn", turnToken: "tok", sessionUrl: "http://127.0.0.1:18789/api/manifold/session", dashboardPort: 44300, dashboardHost: "127.0.0.1" };
+  const common = { coreApiPort: 44301, turnUrl: "http://127.0.0.1:18789/api/manifold/turn", turnToken: "tok", sessionUrl: "http://127.0.0.1:18789/api/manifold/session" };
 
   it("carries the harness identity and the bridge credentials", () => {
     const env = buildCoreEnv({ userCfg: {}, ...common, ...base });
@@ -184,10 +184,5 @@ describe("buildCoreEnv", () => {
     const bare = buildCoreEnv({ userCfg: {}, ...common, ...base });
     assert.equal(bare.MANIFOLD_PIPELINES_DIR, undefined);
     assert.equal(bare.MANIFOLD_OWNER_SESSION_KEY, undefined);
-  });
-
-  it("disables the dashboard only on an explicit false", () => {
-    assert.equal(buildCoreEnv({ userCfg: { dashboardEnabled: false }, ...common, ...base }).MANIFOLD_DASHBOARD_ENABLED, "false");
-    assert.equal(buildCoreEnv({ userCfg: {}, ...common, ...base }).MANIFOLD_DASHBOARD_ENABLED, "true");
   });
 });

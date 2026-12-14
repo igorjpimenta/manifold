@@ -3,7 +3,7 @@
 **LangGraph-style pipeline runtime.**
 
 Manifold is a pipeline engine that runs as its own process (`manifold serve`:
-HTTP API, executor, dashboard, plus an MCP server for tools). Harness adapters
+HTTP API, executor, plus an MCP server for tools). Harness adapters
 attach to it — the shipped adapter (`plugins/openclaw/manifold`, published as
 `@igorjpimenta/manifold-openclaw`) starts and supervises the engine and
 bridges agent turns into it. A `Pipeline` is `{ nodes, edges, state }` loaded
@@ -15,7 +15,7 @@ loop on a terminal or blocked status.
 - **Pipelines as code** — nodes, edges and a static state shape in one JS module; the loader validates it and the watcher hot-reloads it.
 - **Four node kinds** — `code`, `agent`, `subflow` (fan out into one real child flow per item), and `human-gate` / `gate` for operator decisions.
 - **Durable runs** — every revision lands in `runtime.sqlite`; blocked flows resume with their state intact.
-- **Operator surfaces** — a read-only dashboard, gate forms, and a failures inbox with per-pipeline recovery actions.
+- **Operator surfaces** — gate forms, a failures inbox with per-pipeline recovery actions, and a bearer-guarded HTTP API.
 - **Cascade retry** — a flow-level `kind: "cascade"` turns node failure into an edge decision instead of a dead end.
 
 This README is the orientation; the reference material lives under
@@ -55,8 +55,7 @@ Versioning, tagging and publishing: [Releases](docs/releases.md).
          -d '{"pipelineId":"<id>","session":"<caller session>","agentId":"<caller agent>"}' \
          http://127.0.0.1:44301/manifold/start
 
-4. Watch it: the dashboard at `http://127.0.0.1:44300`
-   ([Dashboard](docs/dashboard.md)) or `GET /manifold/runs` on the API.
+4. Watch it with `GET /manifold/runs` on the API, or from the companion app.
    Agents get the same operations as MCP tools (`manifold serve --mcp http`):
    `manifold_start`, `manifold_status`, `manifold_runs`, `manifold_approve`,
    `manifold_cancel`
@@ -64,16 +63,15 @@ Versioning, tagging and publishing: [Releases](docs/releases.md).
 
 ## How it fits together
 
-- The **engine** is one process (`manifold serve`): HTTP API, executor loop, pipeline loader + watcher, flow revival, dashboard, MCP and WS servers.
+- The **engine** is one process (`manifold serve`): HTTP API, executor loop, pipeline loader + watcher, flow revival, MCP and WS servers.
 - The **loader** (`loader.js`) discovers and validates pipeline modules under `pipelinesDir`.
 - The **executor** (`executor.js`) drives the node loop, dispatches each node kind, and persists through the **state store** (`state-store.js`, one `runtime.sqlite`).
-- The **dashboard** (`dashboard/server.js`, `dashboard/src/`) serves the read-only UI and the actuation endpoints (approve, cancel, rerun, pause, resume).
 - The **harness adapter** (`plugins/openclaw/manifold`) spawns and supervises `manifold serve`, bridges agent turns into the engine, and stamps identity. Other harnesses attach the same way — the engine never calls out.
 
     pipeline module ──▶ loader ──▶ executor ──▶ runtime.sqlite
                                                   ▲
     harness agent ── MCP tools ───────────────────┤
-    operator ──────── dashboard / API ────────────┘
+    operator ───────────── API ───────────────────┘
 
 ## Identity
 
@@ -121,9 +119,8 @@ Status semantics, the state keys the executor writes, and session-key rules:
 | Goal | Start here |
 | --- | --- |
 | Author a pipeline: schema, cascade, recovery actions, mistakes, conventions | [Pipelines](docs/pipelines.md) |
-| Node kinds, subflow fan-out, gate/discuss/needs authoring, groups | [Nodes](docs/nodes.md) |
+| Node kinds, subflow fan-out, gate/discuss/needs authoring | [Nodes](docs/nodes.md) |
 | Run lifetime, status transitions, state conventions, session keys | [Lifecycle](docs/lifecycle.md) |
-| Dashboard API and pipeline-declared views | [Dashboard](docs/dashboard.md) |
 | Engine CLI, MCP tools, HTTP recipes, troubleshooting, quirks | [Operations](docs/operations.md) |
 | Engine env and adapter config keys | [Configuration](docs/configuration.md) |
 | Public API, code map, migrations, sqlite shape | [Internals](docs/internals.md) |
@@ -135,7 +132,7 @@ The engine binary serves; it has no run-manipulation subcommands:
 
 | command | what it does |
 | --- | --- |
-| `manifold serve` | boot the full app — API (44301), executor, loader/watcher, revival, dashboard (44300) |
+| `manifold serve` | boot the full app — API (44301), executor, loader/watcher, revival |
 | `manifold serve --mcp stdio` | pipeline tools over MCP stdio (harness declared via `MANIFOLD_HARNESS`) |
 | `manifold serve --mcp http [--port N] [--host H]` | the same tools over Streamable HTTP (`MANIFOLD_BEARER` + `X-Manifold-Harness`) |
 | `manifold serve --ws [--port N] [--host H]` | push event stream (default 44303) |

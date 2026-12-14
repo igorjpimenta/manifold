@@ -5,8 +5,8 @@ import { assembleState } from "../engine/executor-helpers.js";
 import { admitAndSetRunning } from "../engine/child-resume-trigger.js";
 
 // Channel-agnostic resolution for gate items — the one write site for every
-// decision channel (dashboard POST /approve, MCP manifold_approve, the
-// companion ws bridge, automated pipeline writers). All call
+// decision channel (the companion ws bridge, MCP manifold_approve, automated
+// pipeline writers). All call
 // `recordItemDecision`: validate flow → idempotently merge into
 // state.approvalPending[itemId] → maybeResolveFlow →
 // applyResolutionsAndResume once every item has a decision (or sendFailed
@@ -14,8 +14,8 @@ import { admitAndSetRunning } from "../engine/child-resume-trigger.js";
 //
 // "human-gate" appears only as the wait-kind discriminator the executor
 // stamps; nothing here talks to a delivery channel. The gateway broadcasts
-// manifold.gate.opened/closed over WS; each consumer (app bridge, dashboard,
-// CLI) decides how to surface it. Channel-specific delivery + cleanup lives
+// manifold.gate.opened/closed over WS; each consumer (app bridge, CLI)
+// decides how to surface it. Channel-specific delivery + cleanup lives
 // in that consumer, which calls this factory the same way.
 //
 // Per-process: the factory closes over a store + executor instance, so the
@@ -28,7 +28,7 @@ import { admitAndSetRunning } from "../engine/child-resume-trigger.js";
 // return value is folded back into state — node authors persist their own
 // results. `ctx` is the flow-level assembled state, matching PRIME_FILL's
 // existing apply(state, item) signature.
-const VALID_SOURCES = ["ws", "dashboard", "mcp", "pipeline"];
+const VALID_SOURCES = ["ws", "mcp", "pipeline"];
 
 export function createGateResolver({ api, store, executor, getBroadcast, readStore, runStore, pipelineLookup, nodeExecutionsStore, admissionQueueStore }) {
   const logger = api.logger;

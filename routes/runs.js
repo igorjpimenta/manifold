@@ -212,8 +212,8 @@ export function registerRunRoutes({
     },
   });
 
-  // Batched "which top-level nodes did each flow visit" for the dashboard
-  // auto-funnel, without one round-trip per run. Same shape as /manifold/errors
+  // Batched "which top-level nodes did each flow visit" for the run detail
+  // view, without one round-trip per run. Same shape as /manifold/errors
   // (comma-separated flowIds, capped 500); top-level rather than nested under
   // /manifold/runs/ because that prefix route below would swallow it.
   api.registerHttpRoute({
@@ -864,7 +864,7 @@ export function registerRunRoutes({
   }
 
   // Stored discuss messages use operator/agent roles; the transcript wire
-  // shape (and its dashboard renderer) uses user/assistant.
+  // shape uses user/assistant.
   function discussTurns(messages) {
     const turns = [];
     if (!Array.isArray(messages)) return turns;

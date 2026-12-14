@@ -182,7 +182,7 @@ describe("recordItemDecision — source validation", () => {
   });
 
   test("accepts all valid sources", async () => {
-    for (const source of ["ws", "dashboard", "mcp", "pipeline"]) {
+    for (const source of ["ws", "mcp", "pipeline"]) {
       const { resolver } = makeResolver(null);
       const res = await resolver.recordItemDecision({ flowId: randomUUID(), itemId: "x", decision: "approve", source });
       assert.notEqual(res.code, "invalid_source", `source=${source} should be accepted`);
@@ -256,7 +256,7 @@ describe("recordItemDecision — idempotency", () => {
       },
     });
     const { resolver, store } = makeResolver(flow);
-    await resolver.recordItemDecision({ flowId, itemId, decision: "reject", source: "dashboard" });
+    await resolver.recordItemDecision({ flowId, itemId, decision: "reject", source: "ws" });
     assert.equal(store.setRunning.mock.calls.length, 0);
     assert.equal(store.setWaiting.mock.calls.length, 0);
   });
@@ -347,14 +347,14 @@ describe("recordItemDecision — successful write path", () => {
     const before = Date.now();
     const flow = makeWaitingFlow({ flowId, items: [{ itemId }] });
     const { resolver, store } = makeResolver(flow);
-    const res = await resolver.recordItemDecision({ flowId, itemId, decision: "approve", source: "dashboard" });
+    const res = await resolver.recordItemDecision({ flowId, itemId, decision: "approve", source: "ws" });
     assert.equal(res.ok, true);
     assert.equal(res.status, "applied");
     const current = store._current();
     const entry = current.stateJson?.approvalPending?.[itemId];
     assert.ok(entry, "approvalPending[itemId] should exist");
     assert.equal(entry.decision, "approve");
-    assert.equal(entry.source, "dashboard");
+    assert.equal(entry.source, "ws");
     assert.ok(entry.decidedAt >= before, "decidedAt should be set");
   });
 
@@ -617,7 +617,7 @@ describe("maybeResolveFlow — item collection logic", () => {
       kind: "verify-required",
       items: [{ itemId }],
       stateJson: {
-        approvalPending: { [itemId]: { decision: "reject", source: "dashboard", decidedAt: Date.now() } },
+        approvalPending: { [itemId]: { decision: "reject", source: "ws", decidedAt: Date.now() } },
       },
     });
     const { resolver, store } = makeResolver(flow);
@@ -912,7 +912,7 @@ describe("applyResolutionsAndResume — awaitCompletion", () => {
     assert.deepEqual(executor._calls, [flowId], "executor.resume must have fully resolved before maybeResolveFlow itself returns");
   });
 
-  test("still defers via setImmediate (resume not yet called) when awaitCompletion is omitted — HTTP/Telegram/dashboard/companion callers need the fast return", async () => {
+  test("still defers via setImmediate (resume not yet called) when awaitCompletion is omitted — HTTP/Telegram/companion callers need the fast return", async () => {
     const flowId = randomUUID();
     const itemId = randomUUID();
     const flow = makeWaitingFlow({
@@ -1724,7 +1724,7 @@ describe("recordItemDecision — getBroadcast WS emission", () => {
     const flow = makeWaitingFlow({ flowId, items: [{ itemId }] });
     const logger = makeLogger();
     const resolver = createGateResolver({ api: { logger }, store: makeStore(flow), executor: makeExecutor(), getBroadcast: () => null, admissionQueueStore });
-    const res = await resolver.recordItemDecision({ flowId, itemId, decision: "reject", source: "dashboard" });
+    const res = await resolver.recordItemDecision({ flowId, itemId, decision: "reject", source: "ws" });
     assert.deepEqual(res, { ok: true, status: "applied" });
   });
 

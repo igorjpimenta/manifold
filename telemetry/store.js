@@ -1,5 +1,5 @@
 // SQLite store for lineage + cost_by_call. WAL so the hook write path doesn't
-// block on dashboard reads. Migrations are append-only: never edit an applied
+// block on read queries. Migrations are append-only: never edit an applied
 // entry in place.
 
 import path from "node:path";

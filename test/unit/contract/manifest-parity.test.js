@@ -17,7 +17,7 @@ function trackedSourceJsFiles() {
   })
     .split("\0")
     .filter(Boolean)
-    .filter((file) => !file.startsWith("test/") && !file.startsWith("dashboard/"));
+    .filter((file) => !file.startsWith("test/"));
 }
 
 function registeredToolNames() {

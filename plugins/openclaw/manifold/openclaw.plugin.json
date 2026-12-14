@@ -19,17 +19,6 @@
       "coreBinary": {
         "type": "string"
       },
-      "dashboardEnabled": {
-        "type": "boolean"
-      },
-      "dashboardHost": {
-        "type": "string"
-      },
-      "dashboardPort": {
-        "type": "integer",
-        "minimum": 1024,
-        "maximum": 65535
-      },
       "discuss": {
         "type": "object",
         "description": "Discuss defaults. Used when a blocked gate node does not declare its own discuss.agent.",

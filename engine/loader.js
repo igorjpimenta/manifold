@@ -180,59 +180,6 @@ function validatePipeline(p, filename, ancestorNodeMaps = []) {
       validateSubflowNode(p, `node "${nodeId}"`, node, [p.nodes, ...ancestorNodeMaps]);
     }
   }
-
-  // Optional `groups`: dashboard compound parents. Members are node ids or
-  // `SUBFLOW.CHILD` qualified ids; all members of one group must share a
-  // single scope because a compound can have only one parent.
-  if (p.groups !== undefined) {
-    if (typeof p.groups !== "object" || Array.isArray(p.groups)) {
-      throw new Error(`pipeline ${p.id}: .groups must be an object`);
-    }
-    const membership = new Map();
-    for (const [groupId, group] of Object.entries(p.groups)) {
-      if (!group || typeof group !== "object") {
-        throw new Error(`pipeline ${p.id}: group "${groupId}" must be an object`);
-      }
-      if (!Array.isArray(group.members) || group.members.length === 0) {
-        throw new Error(`pipeline ${p.id}: group "${groupId}" must have a non-empty .members array`);
-      }
-      let scopeParent = null;
-      for (const m of group.members) {
-        if (typeof m !== "string") {
-          throw new Error(`pipeline ${p.id}: group "${groupId}" member must be a string, got ${typeof m}`);
-        }
-        const dot = m.indexOf(".");
-        let memberScope = null;
-        if (dot === -1) {
-          if (!(m in p.nodes)) {
-            throw new Error(`pipeline ${p.id}: group "${groupId}" member "${m}" not found in .nodes`);
-          }
-        } else {
-          const parent = m.slice(0, dot);
-          const child = m.slice(dot + 1);
-          const parentNode = p.nodes[parent];
-          if (!parentNode) {
-            throw new Error(`pipeline ${p.id}: group "${groupId}" member "${m}" references unknown parent "${parent}"`);
-          }
-          if (parentNode.kind !== "subflow") {
-            throw new Error(`pipeline ${p.id}: group "${groupId}" member "${m}" — parent "${parent}" is "${parentNode.kind}", expected "subflow"`);
-          }
-          if (!parentNode.flow?.nodes || !(child in parentNode.flow.nodes)) {
-            throw new Error(`pipeline ${p.id}: group "${groupId}" member "${m}" — child "${child}" not in flow.nodes of "${parent}"`);
-          }
-          memberScope = parent;
-        }
-        if (scopeParent === null && memberScope !== null) scopeParent = memberScope;
-        else if (memberScope !== scopeParent) {
-          throw new Error(`pipeline ${p.id}: group "${groupId}" mixes scopes — members must all be top-level or all inside the same subflow`);
-        }
-        if (membership.has(m)) {
-          throw new Error(`pipeline ${p.id}: node "${m}" is in multiple groups ("${membership.get(m)}" and "${groupId}")`);
-        }
-        membership.set(m, groupId);
-      }
-    }
-  }
 }
 
 // `.needs: { varName: {hops, nodeId|entry|config} }` — keyed by the local

@@ -264,20 +264,6 @@ export const flowAdmissionQueue = sqliteTable('flow_admission_queue', {
   index('idx_admission_status_created').on(table.status, table.createdAt),
 ]);
 
-export const flowEvents = sqliteTable('flow_events', {
-  id:         text('id').primaryKey(),
-  flowId:     text('flow_id').notNull().references(() => flowRuns.flowId, { onDelete: 'cascade' }),
-  eventType:  text('event_type').notNull(),
-  prevStep:   text('prev_step'),
-  currStep:   text('curr_step'),
-  prevStatus: text('prev_status'),
-  currStatus: text('curr_status'),
-  waitKind:   text('wait_kind'),
-  occurredAt: integer('occurred_at').notNull(),
-}, (table) => [
-  index('idx_flow_events_flow_id').on(table.flowId),
-  index('idx_flow_events_occurred_at').on(table.occurredAt),
-]);
 // Model-routing circuit-breaker state. Separate from node_health because
 // the two tiers disagree on expiry: a quarantined model carries its own
 // deadline in until_ms, while a blocked node has no deadline and waits

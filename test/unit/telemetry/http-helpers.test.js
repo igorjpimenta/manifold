@@ -91,7 +91,7 @@ describe("sessionKindForRoot", () => {
   });
 
   it("operator prefix (non-cli) → operator-trigger", () => {
-    assert.equal(sessionKindForRoot("explicit", "agent:operator:dashboard:abc"), "operator-trigger");
+    assert.equal(sessionKindForRoot("explicit", "agent:operator:inbox:abc"), "operator-trigger");
   });
 
   it("cron-owner with :run: in key → cron-tick", () => {

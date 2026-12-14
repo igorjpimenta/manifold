@@ -4,10 +4,7 @@
 // produced the event); validation faults reject (programmer errors). The
 // `plugin.` prefix is applied here and only here — producers name the kind,
 // never the wire.
-import {
-  assertPayload,
-  isDashboardOnly,
-} from "./kinds.js";
+import { assertPayload } from "./kinds.js";
 
 export function createEmitter({ getBroadcast, logger } = {}) {
   async function emit(kind, payload = {}) {
@@ -17,11 +14,10 @@ export function createEmitter({ getBroadcast, logger } = {}) {
     const envelope = { ...fields, kind };
     if (envelope.emittedAtMs == null) envelope.emittedAtMs = Date.now();
 
-    // Gateway WS boundary — the only delivery path. Dashboard-only kinds
-    // skip it.
+    // Gateway WS boundary — the only delivery path.
     try {
       const broadcast = typeof getBroadcast === "function" ? getBroadcast() : null;
-      if (broadcast && !isDashboardOnly(kind)) {
+      if (broadcast) {
         try {
           broadcast(`plugin.${kind}`, envelope);
           return { ok: true, kind, deliveries: { ws: "sent" } };

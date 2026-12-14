@@ -6,7 +6,7 @@ The static half of manifold: what a pipeline file exports, how to author it, and
 
 | Term            | Meaning                                                                              |
 | --------------- | ------------------------------------------------------------------------------------ |
-| **pipeline**    | Static definition: `{ id, goal, state, nodes, edges, groups? }` exported by a module. |
+| **pipeline**    | Static definition: `{ id, goal, state, nodes, edges }` exported by a module. |
 | **node**        | One unit of work. Identified by its key in `pipeline.nodes`. Has a `kind`.            |
 | **edge**        | `(state) => nextNodeId`. Lives in `pipeline.edges[fromNodeId]`. Pure function.       |
 | **flow**        | One persistent run of a pipeline. Identified by `flowId` (UUID).                     |
@@ -23,7 +23,7 @@ The static half of manifold: what a pipeline file exports, how to author it, and
 // ~/.manifold/pipelines/<pipelineId>/index.js
 export default {
   id: "my-pipeline",                          // string, file-system safe
-  goal: "one-line description",               // shown in the dashboard
+  goal: "one-line description",               // human-facing label
   state: { /* initial state shape */ },       // merged with args at start
   nodes: {
     NODE_A: { kind: "code", run: (state) => ({ /* stateUpdate */ }) },
@@ -39,21 +39,6 @@ export default {
     NODE_A:    (s) => s.cond ? "NODE_B" : "__end__",
     NODE_B:    () => "__end__",
   },
-  // Optional. Logical groupings the dashboard renders as compound parents.
-  groups: {
-    SCAN: { label: "scan", kind: "pair",
-            members: ["SCAN_CODE", "SCAN_AGENT"] },
-  },
-  // Optional. Pipeline-declared dashboard surfaces (see dashboard.md#declared-views-embed-view-pattern).
-  views: [
-    { id: "outcomes", kind: "funnel", label: "outcomes (last 30d)",
-      source: { kind: "frontmatter-dir", path: SENT_DIR, timeField: "sent-at" },
-      stages: [
-        { id: "sent",    label: "sent" },
-        { id: "replied", label: "replied", outcomeIn: ["replied", "won"] },
-        { id: "won",     label: "won",     outcomeEq: "won" },
-      ] },
-  ],
 };
 ```
 
@@ -180,12 +165,11 @@ If you've written pipelines for other graph runtimes (LangGraph, n8n, Airflow, e
 |---|---|---|
 | `initialState: () => ({...})` | `state: { ...staticShape }` | Loader error: `missing .state`. Runtime fills `runId`, `startedAt`, etc. itself — your static shape is merged with run args at flow start. |
 | `subflow: { subgraph: { nodes, edges } }` | `subflow: { flow: { nodes, edges } }` | Loader error: `node X (subflow) missing .flow`. |
-| `description: "..."` (top-level) | `goal: "..."` | Silently ignored — dashboard renders `goal`. Cosmetic only, but the pipeline list looks empty. |
+| `description: "..."` (top-level) | `goal: "..."` | Silently ignored — the engine reads `goal`. Cosmetic only, but the pipeline list looks empty. |
 | `buildBrief: ({ state, item }) => "string"` | `promptBuilder: (state) => "string"` | Runtime calls `node.promptBuilder(state)` positionally, always single-arg — your function gets `state` not `{state, item}`. Subagent receives garbage. Inside a `subflow` sub-node, the item is `state.item`, not a second argument. |
 | `apply: ({ state, output }) => ({...})` (object destructure) | `apply: (state, output) => ({...})` | Same as above — runtime calls positionally, always `(state, output)`, whether the node is top-level or a `subflow` sub-node (`applyResult` also accepted for `agent` kind). There is no `subCtx` and no 3-arg form — a `subflow` sub-node is dispatched exactly like a top-level node; the item lives at `state.item`. |
 | Gate node with `apply: …`, `buildPayload: …`, `delivery: …`, `buttons: […]` | Gate node with `approvalRequestBuilder: (state, itemId) => ({title, description})` only | Gate's apply path is owned by `gate-resolver.js` (a consumer bridge wires the callback). A decision lands in `state.approvedIds`/`state.rejectedIds` (or `state.approvalPending[itemId]` mid-flight) — read it in your edge function, e.g. `edges.GATE: (state) => state.approvedIds?.includes(state.item?.id) ? "STAMP" : "STAMP_REJECT"`. |
 | Edge function reads `flow.data` or a `subCtx` argument inside a `subflow` sub-node | Edge function reads `state` directly — same as top-level | There is no `subCtx`. Inside a subflow sub-node: `edges.GATE: (state) => state.GATE?.decision === "approve" ? "STAMP" : "__end__"` (or read `state.approvedIds`, per the row above) — the subflow item is `state.item`. |
-| Fallback pair declared via naming convention only | Add a `groups:` entry tying the pair | The dashboard won't render them as a compound parent. See [Groups (compound parents in the dashboard)](nodes.md#groups-compound-parents-in-the-dashboard). |
 | Node id with hyphen (`send-cr`) | Node id with underscore/upper (`SEND_CR`) | See *Node IDs are token-style — no hyphens* below. |
 
 ### What the validator catches (loader.js)
@@ -214,36 +198,7 @@ Past the loader, these only surface during a real flow:
 - **`pendingSelector` for `gate`/`human-gate` returning items that don't match what the operator's decision keys against** — gate-resolver can't map decisions back to items. For a `subflow`'s own gate sub-node, this means returning something other than `state.item?.id` (a childFlows child is always exactly one item).
 - **Forgetting `itemKey` on `subflow` when the item's natural key isn't `.id`/`.listingId`** — `deriveSubflowKey` falls through to `String(item)`, which is almost never what you want for an object. See *Item keys are kebab-case slugs* below.
 
-### Two gotchas that *look* like bugs but aren't
-
-These cost an authoring session each. Worth knowing.
-
-#### Edge functions: dashboard parses the source, not the runtime value
-
-The dashboard graph view (`dashboard/pipeline-graph.js`) extracts edge targets by **regex-matching literal node-id strings in the edge function source code**. It cannot follow closure variables, imported constants, or template-string interpolation. If you write:
-
-```js
-// Closure variable — invisible to dashboard
-import { buildPrimeNodes } from "./lib/prime-nodes.js";
-const nextNodeId = "ENSURE_LOGIN_CODE";
-const edges = {
-  PRIME_SCAN: (state) => state.done ? "PRIME_FILL" : nextNodeId, // ← dashboard sees PRIME_FILL only
-};
-```
-
-…only the `"PRIME_FILL"` literal is detected — the closure variable disappears. The runtime still routes correctly, but the dashboard graph shows the edge as a dead end (or as `→ ?`).
-
-**Fix:** keep both target ids as literal strings in the edge function body:
-
-```js
-const edges = {
-  PRIME_SCAN: (state) => state.done ? "PRIME_FILL" : "ENSURE_LOGIN_CODE", // ← both visible
-};
-```
-
-Factories that compute targets should return only nodes; let each pipeline define its own edges so the literals live in the pipeline source.
-
-#### Pipeline reload only refreshes `index.js`, not its `file:///` imports
+### Pipeline reload does not refresh imported `lib/` modules
 
 The pipelines-watcher reloads each pipeline's `index.js` via a `data:` URL (forces a fresh import per the comment in `loader.js`). But the pipeline's `import { ... } from "file:///.../lib/foo.js"` statements go through Node's normal ESM loader — and **Node caches modules by URL forever within a process**. Edits to shared `lib/` files used by pipelines won't take effect until you restart the process running the engine.
 
@@ -266,9 +221,9 @@ const ROOT = path.join(os.homedir(), ".manifold");
 
 export default {
   id: "myteam_my-flow",
-  goal: "one-line description shown in the dashboard",
+  goal: "one-line description",
   // Identity surfaces wherever the pipeline shows up in operator UIs.
-  //   emoji      — dashboard headers, consumer notifications, Live Activity widgets
+  //   emoji      — consumer notifications and Live Activity widgets
   //   sfSymbol   — Inbox pipeline-row icon (any valid SF Symbol name; see
   //                Apple's SF Symbols app). Falls back to "tray.fill" when
   //                omitted, so this field is optional but recommended.
@@ -328,11 +283,6 @@ export default {
     PROCESS: "__end__",
   },
 
-  // Optional. Tie code+agent pairs together for the dashboard.
-  groups: {
-    SCAN_GROUP: { label: "scan", kind: "pair", members: ["SCAN", "SCAN_AGENT"] },
-  },
-
   // Optional. Run-summary writer.
   runAudit: {
     runsDir: path.join(ROOT, "pipelines", "myteam_my-flow", "runs"),
@@ -380,7 +330,7 @@ host's plugin entry — on OpenClaw, in `~/.openclaw/openclaw.json`:
     "manifold": {
       "enabled": true,
       "config": {                      // ← NOT flat on the entry
-        "dashboardHost": "127.0.0.1"
+        "globalConcurrency": 8
       }
     }
   }
