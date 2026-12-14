@@ -116,13 +116,30 @@ jobs:
         if: '!cancelled()'
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
-        run: npm publish --loglevel http --tag "$( [[ "$TAG" == *-* ]] && echo beta || echo latest )"
+        # npm publishes asynchronously: the version is visible in the
+        # packument before its tarball is, and re-publishing an existing
+        # version fails with 403. A rerun must skip what the first attempt
+        # already placed.
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if npm view "@igorjpimenta/manifold@$VERSION" version >/dev/null 2>&1; then
+            echo "@igorjpimenta/manifold@$VERSION already published — skipping"
+          else
+            npm publish --loglevel http --tag "$( [[ "$TAG" == *-* ]] && echo beta || echo latest )"
+          fi
 
       - name: Publish openclaw adapter to npm
         if: '!cancelled()'
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
-        run: cd plugins/openclaw/manifold && npm publish --loglevel http --tag "$( [[ "$TAG" == *-* ]] && echo beta || echo latest )"
+        run: |
+          cd plugins/openclaw/manifold
+          VERSION="$(node -p "require('./package.json').version")"
+          if npm view "@igorjpimenta/manifold-openclaw@$VERSION" version >/dev/null 2>&1; then
+            echo "@igorjpimenta/manifold-openclaw@$VERSION already published — skipping"
+          else
+            npm publish --loglevel http --tag "$( [[ "$TAG" == *-* ]] && echo beta || echo latest )"
+          fi
 
       - name: Publish GitHub release
         if: '!cancelled()'
