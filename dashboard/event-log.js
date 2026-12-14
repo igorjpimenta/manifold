@@ -60,7 +60,7 @@ export function createEventBus({ store, nodeExecutionsStore, logger, dbPath = DE
     // shared connection from dbPath, independent of this bus's `_client`
     // (reads/close only) and of whether it has resolved yet.
     if (dbPath && event.flowId && event.kind) {
-      enqueueRaw(dbPath, INSERT_SQL, [randomUUID(), event.flowId, event.kind, event.prevStep ?? null, event.currStep ?? null, event.prevStatus ?? null, event.currStatus ?? null, event.waitKind ?? null, event.at ?? Date.now()]);
+      enqueueRaw(dbPath, INSERT_SQL, [randomUUID(), event.flowId, event.kind, event.prevStep ?? null, event.currStep ?? null, event.prevStatus ?? null, event.currStatus ?? event.status ?? null, event.waitKind ?? null, event.at ?? Date.now()]);
     }
     for (const cb of subscribers) {
       try { cb(event); } catch (err) {
@@ -212,6 +212,7 @@ export function createEventBus({ store, nodeExecutionsStore, logger, dbPath = DE
           currStep: r.curr_step ?? undefined,
           prevStatus: r.prev_status ?? undefined,
           currStatus: r.curr_status ?? undefined,
+          status: r.curr_status ?? r.prev_status ?? undefined,
           waitKind: r.wait_kind ?? undefined,
         }));
       } catch {
