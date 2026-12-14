@@ -198,11 +198,7 @@ Past the loader, these only surface during a real flow:
 - **`pendingSelector` for `gate`/`human-gate` returning items that don't match what the operator's decision keys against** — gate-resolver can't map decisions back to items. For a `subflow`'s own gate sub-node, this means returning something other than `state.item?.id` (a childFlows child is always exactly one item).
 - **Forgetting `itemKey` on `subflow` when the item's natural key isn't `.id`/`.listingId`** — `deriveSubflowKey` falls through to `String(item)`, which is almost never what you want for an object. See *Item keys are kebab-case slugs* below.
 
-### A gotcha that *looks* like a bug but isn't
-
-This costs an authoring session each time. Worth knowing.
-
-#### Pipeline reload only refreshes `index.js`, not its `file:///` imports
+### Pipeline reload does not refresh imported `lib/` modules
 
 The pipelines-watcher reloads each pipeline's `index.js` via a `data:` URL (forces a fresh import per the comment in `loader.js`). But the pipeline's `import { ... } from "file:///.../lib/foo.js"` statements go through Node's normal ESM loader — and **Node caches modules by URL forever within a process**. Edits to shared `lib/` files used by pipelines won't take effect until you restart the process running the engine.
 
