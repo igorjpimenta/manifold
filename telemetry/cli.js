@@ -1,5 +1,5 @@
-// Mirrors the http-cost.js endpoints that back the dashboard views — a query
-// change here must land there too, or CLI and dashboard diverge.
+// Mirrors the http-cost.js endpoints — a query change here must land there
+// too, or CLI and HTTP diverge.
 
 import { execAll, execGet } from "./http-helpers.js";
 

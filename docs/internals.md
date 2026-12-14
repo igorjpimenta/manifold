@@ -40,9 +40,7 @@ removing an entry is a breaking change for the consumers above.
 | sqlite persistence (`flow_runs` table)  | `state-store.js`                               |
 | Engine CLI (`serve` modes)              | `bin/cli.js`                                   |
 | Agent-facing tools (`TOOL_DEFS`)        | `mcp/tools.js`                                 |
-| Approval helpers (dashboard + HTTP)     | `gates.js`                                     |
-| Dashboard server                        | `dashboard/server.js`                          |
-| Dashboard frontend                      | `dashboard/src/`                               |
+| Approval helpers (HTTP + MCP)           | `gates.js`                                     |
 | Adapter manifest (config schema)        | `plugins/openclaw/manifold/openclaw.plugin.json` |
 
 
@@ -63,7 +61,7 @@ file carries an unguarded CREATE or a DROP/RENAME.
 
 Manifold owns `flow_runs`, `flow_node_invocations`, and
 `flow_node_executions`, all in `runtime.sqlite` — the sole read/write
-store for the dashboard, revival, gate-resolver, and executor.
+store for revival, gate-resolver, and executor.
 `registry.sqlite` is the platform's own store and is never written by
 manifold. All direct SQL surgery should target `runtime.sqlite`. Use the
 `dql` skill (`oc-dql`) for read-only
@@ -95,7 +93,7 @@ ended_at            INTEGER (ms epoch; null until terminal)
 
 indexes: status, owner_key, updated_at, parent_invocation_id (partial, WHERE NOT NULL)
 
--- "list of runs" queries (dashboard, CLI, companion clients) should filter
+-- "list of runs" queries (CLI, companion clients) should filter
 -- WHERE parent_invocation_id IS NULL — every childFlows subflow item is its
 -- own flow_runs row and is not an independent "run" from an operator's
 -- perspective. See state/run-store.js's own listStmt for the canonical

@@ -75,7 +75,7 @@ describe("startOrWarn", () => {
     const up = await startOrWarn(
       { info: () => {}, warn: () => {}, error: () => {} },
       {
-        label: "manifold dashboard",
+        label: "manifold dialog ws",
         address: "127.0.0.1:0",
         start: async () => { bound = await listenOn(0); },
         stop: async () => {},

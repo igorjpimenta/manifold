@@ -5,8 +5,7 @@ surface, HTTP recipes against the engine API, and the symptom/quirk tables.
 
 Every engine route below is served by `manifold serve` on
 `http://127.0.0.1:44301` (`MANIFOLD_API_HOST` / `MANIFOLD_API_PORT`) and
-requires `Authorization: Bearer $MANIFOLD_BEARER`. Dashboard routes are on
-`http://127.0.0.1:44300`.
+requires `Authorization: Bearer $MANIFOLD_BEARER`.
 
 ## Engine CLI
 
@@ -50,8 +49,7 @@ core — core keeps only the harness-agnostic surface.
    `~/.manifold/pipelines/<id>/index.js`).
 2. Default-export an object matching [Pipeline schema (canonical)](pipelines.md#pipeline-schema-canonical).
 3. No restart needed — the engine's `pipelines-watcher.js` reloads on change.
-4. Verify with `GET http://127.0.0.1:44300/api/pipelines/<id>` (dashboard
-   API) or `GET /manifold/pipelines` on the engine API.
+4. Verify with `GET /manifold/pipelines` on the engine API.
 
 ### Run a pipeline once
 
@@ -92,21 +90,19 @@ curl -H "Authorization: Bearer $MANIFOLD_BEARER" \
   http://127.0.0.1:44301/manifold/runs/<flowId>
 ```
 
-Shows status, currentStep and waitJson. Or open the dashboard at
-`#/runs/<flowId>`:
+Shows status, currentStep and waitJson. The same run payload carries:
 
-- `errors` card lists `errorEntries[*]` (top-level, sourced from `flow_node_executions` — not a `stateJson` field)
-- `transcripts` card shows the full subagent conversation per session
-- `state` tree shows the full `stateJson`
+- `errorEntries[*]` — top-level, sourced from `flow_node_executions` (not a `stateJson` field)
+- `transcripts` — the full subagent conversation per session
+- `stateJson` — the full mutable state
 
 ### Failures feed + operator recovery actions (operator Inbox)
 
 A separate `failures.sqlite` store (sibling of `runtime.sqlite`)
 records one row per distinct branch- or flow-level failure on terminal
-`__end__`. Powers the operator Inbox's Recover/Done buckets and the dashboard
-"Needs Attention" strip. Dedup via `UNIQUE(flow_id, branch_item_id,
-failure_node)`; UPSERT semantics on re-records (see
-`failure-store.js:215-235`).
+`__end__`. Powers the operator Inbox's Recover/Done buckets. Dedup via
+`UNIQUE(flow_id, branch_item_id, failure_node)`; UPSERT semantics on
+re-records (see `failure-store.js:215-235`).
 
 ```bash
 # Open rows (default: not resolved)
@@ -148,19 +144,9 @@ Implementation: `routes/operator-retry.js: retryFailureBranch`.
 
 ### Resume a gated flow
 
-Three surfaces, same underlying operation:
+Two surfaces, same underlying operation:
 
 ```
-# Dashboard: open #/runs/<flowId> → "waiting on …" card. Approve/reject
-# buttons are always rendered; the edit button shows only when the pending
-# item has `text` (textarea pre-fills) or `editable: true` (empty textarea).
-# The SSE stream refreshes the page once the executor reacts.
-
-# HTTP — what the dashboard sends (human-gate):
-curl -X POST -H 'Content-Type: application/json' \
-  -d '{"itemId":"<itemId>","decision":"approve"}' \
-  http://127.0.0.1:44300/api/runs/<flowId>/approve
-
 # HTTP — gate nodes on the engine API (decision: approve | reject | edit):
 curl -X POST -H "Authorization: Bearer $MANIFOLD_BEARER" \
   -H 'Content-Type: application/json' \
@@ -172,9 +158,8 @@ curl -X POST -H "Authorization: Bearer $MANIFOLD_BEARER" \
 ```
 
 `itemId` must match the `id` of an entry returned by the node's
-`pendingSelector`. The dashboard endpoint lands in `gates.js: applyApproval`
-and `gate/resolve` in `gate-resolver.js: recordItemDecision` — one state
-mutation per decision either way.
+`pendingSelector`. `gate/resolve` lands in `gate-resolver.js:
+recordItemDecision`.
 
 ### Rerun a flow or a single subflow item
 
@@ -190,7 +175,7 @@ curl -X POST -H "Authorization: Bearer $MANIFOLD_BEARER" \
 ```
 
 Routes through `executor.rerunFromSource` — copies the source flow's
-args, stamps `state.rerunOf = <oldFlowId>` for dashboard lineage,
+args, stamps `state.rerunOf = <oldFlowId>` for lineage,
 inserts a fresh `flow_runs` row, and fires `runFlow` on it. The
 original flow is untouched. Use when the failure was in `__start__`
 discovery or you genuinely want the pipeline to re-enumerate from
@@ -258,17 +243,14 @@ with operator-supplied state* above.
 | --- | --- |
 | `pipeline "<id>" already has 1 active flow(s)` | Singleton guard on `POST /manifold/start` / `manifold_start`. Cancel or finish the prior run. `executor.js: start`. |
 | `Unrecognized key: "<name>"` when the host validates config | Adapter config not nested under `.config`. See [Pipelines → Conventions](pipelines.md#conventions-and-what-breaks-if-you-violate-them) §3. |
-| `manifold: flow not found: <shortId>` | Id lookups take the full UUID, not the dashboard's 8-char display id. |
-| Dashboard transcript pane shows long messy nodeId, no item | Pipeline uses a node id with a hyphen. Fix the node id. See [Pipelines → Conventions](pipelines.md#conventions-and-what-breaks-if-you-violate-them) §1. |
-| Dashboard pipeline detail renders blank black | `pipeline.nodes` is an array instead of an object keyed by id. Fix the export shape. |
+| `manifold: flow not found: <shortId>` | Id lookups take the full UUID, not the 8-char display id. |
 | `itemId "<x>" not in pending list. Pending: [object Object]` | `pendingSelector` returned objects without `.id`. Items must be `{ id: string, … }`. |
 
 
 ## Operational quirks
 
-- **Per-run artifacts** live in `<pipelinesDir>/<id>/runs/<runId>/`,
-  not under the dashboard. The dashboard's `/api/runs/:flowId/artifacts`
-  endpoint reads from there.
+- **Per-run artifacts** live in `<pipelinesDir>/<id>/runs/<runId>/`.
+  `GET /manifold/runs/:flowId/artifacts` reads from there.
 - **State is large.** Avoid stuffing huge blobs into `stateJson` —
   every revision rewrites the row. Use artifacts (file on disk) for
   anything >10KB.

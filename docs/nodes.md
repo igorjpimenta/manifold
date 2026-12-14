@@ -9,7 +9,7 @@ The unit-level half of manifold: the four node kinds, subflow fan-out, and the a
 | `code`              | `run(state, ctx) => stateUpdate \| Promise<stateUpdate>` — `ctx` exposes `invokePipeline` (see below) | `stateUpdate`          | normal edge                               |
 | `agent`             | `agent`, `promptBuilder(state)`, `applyResult(state, output)`. Optional `circuitBreaker: true` — see *Circuit breaker* below. | `stateUpdate`          | normal edge                               |
 | `subflow`           | `selector(state) => Item[]`, `flow: { nodes, edges }` (required — no other shape). Never set `.groupId` — it's always the node's own id; the loader throws if you set it. See *Subflow nodes (childFlows)* below for the full authoring guide. | one real child `flow_runs` per item; parent blocks (`waitJson.kind:"children-pending"`) until every sibling child is terminal, then auto-resumes **if `mode` is satisfied** — otherwise the parent is failed directly, with a real retryable `failure_events` row | normal edge, once all children terminal and `mode` satisfied |
-| `human-gate`        | `pendingSelector(state) => Item[]`. Each item is `string` *or* `{ id: string, reason?, hint?, text?, editable? }` — see *Human-gate pending item shape* below | sets `waitJson`; flow → `blocked` | resumes via the dashboard GateForm or the `manifold_approve` MCP tool |
+| `human-gate`        | `pendingSelector(state) => Item[]`. Each item is `string` *or* `{ id: string, reason?, hint?, text?, editable? }` — see *Human-gate pending item shape* below | sets `waitJson`; flow → `blocked` | resumes via `POST /manifold/gate/resolve` or the `manifold_approve` MCP tool |
 | `gate`              | `pendingSelector` + `approvalRequestBuilder`. Channel-agnostic per-item gate. Delivery is consumer-side: the engine broadcasts `manifold.gate.opened` / `manifold.gate.closed` over its event stream with the full payload, and each host decides how to surface it (OpenClaw: Inbox, Live Activity, …). Optional `discuss: { agent, promptBuilder }` opts the gate into a discuss surface — see *Per-gate discuss opt-in*. | sets `waitJson` (`pending: string[]`, `items: [{itemId, requestPayload}]`) | resumes via any channel's resolver call into `gate-resolver.recordItemDecision` |
 
 A `code`-then-`agent` fallback (deterministic primary path, LLM-driven
@@ -195,11 +195,11 @@ CHILD_NODE: {
 ### Human-gate pending item shape
 
 The `pendingSelector` may return raw strings (just itemIds) or objects.
-The dashboard's `GateForm` reads these to decide which buttons to show:
+Gate forms read these to decide which buttons to show:
 
-| Field         | Type     | Effect on the dashboard form                                          |
+| Field         | Type     | Effect on the gate form                                               |
 | ------------- | -------- | --------------------------------------------------------------------- |
-| `id`          | string   | **Required.** Sent as `itemId` to the approve endpoints (dashboard GateForm → `POST /api/runs/:flowId/approve`, harness bridge → `POST /manifold/gate/resolve`). |
+| `id`          | string   | **Required.** Sent as `itemId` to `POST /manifold/gate/resolve`.       |
 | `reason`/`hint` | string | Rendered as a small subtitle under the item row.                       |
 | `text`        | string   | Enables the **edit** button. Textarea is pre-filled with this text.   |
 | `editable`    | boolean  | If `true`, enables the **edit** button with an empty textarea.        |
@@ -294,7 +294,7 @@ a raw subagent call. Keep the prompt under ~2 KB.
 
 A `code` node that returns `{ _blocked: { reason, needed, hint } }` puts
 the flow into a `needs-info` wait (`waitJson.kind="needs-info"`). The
-dashboard renders a `RespondForm` with a textarea by default; once the
+companion app renders a `RespondForm` with a textarea by default; once the
 wait is answered the flow resumes and the node re-runs (the executor
 logs `→ waiting (will re-run <node> on resume)`).
 
@@ -305,61 +305,14 @@ Pipeline authors can opt into a **button-only** form by passing
 return {
   _blocked: {
     reason: "approve to ship this proposal",
-    choices: ["approve", "deny"],   // ← opt-in: dashboard renders 2 buttons
+    choices: ["approve", "deny"],   // ← opt-in: the form renders 2 buttons
   },
 };
 ```
 
-The dashboard's RespondForm renders one button per choice (each
+The `RespondForm` renders one button per choice (each
 submits the choice label as the response) and skips the textarea. The
 node interprets the choice in its next run. If `choices` is omitted,
 the textarea remains.
 
-`choices` is a dashboard-form hint, not a contract.
-
-
-## Groups (compound parents in the dashboard)
-
-`pipeline.groups` is optional. Each entry is a logical grouping of
-nodes the dashboard renders as a compound parent. Typical use: a
-**code+agent pair** like `(SCAN_CODE, SCAN_AGENT)` where reaching the
-second member signals the cheap/fast path failed.
-
-```js
-groups: {
-  GROUP_ID: {
-    label: "human-friendly title",    // optional; defaults to GROUP_ID
-    kind:  "pair",                    // optional; styling hint
-    members: ["NODE_A", "NODE_B"],    // required, non-empty
-  },
-}
-```
-
-### Member id forms
-
-| Form              | Example                          | Where the node lives                       |
-| ----------------- | -------------------------------- | ------------------------------------------ |
-| Bare              | `"SCAN_CODE"`                    | top-level `pipeline.nodes`                 |
-| Qualified         | `"PROPOSE.SUBMIT_CODE"`          | inside a `subflow` node's `flow.nodes`     |
-
-A qualified id is `<subflowParentId>.<childId>`. The loader
-validates: parent exists, has `kind === "subflow"` and has `flow.nodes`, and child
-is in `parent.flow.nodes`.
-
-### Same-scope rule
-
-Every member of one group must live in the same scope — either all
-top-level or all inside the same subflow. Cytoscape's
-compound model allows only one parent per node, so a group's compound
-has to be wholly nested in one place.
-
-**Examples:** ✅ `["SCAN_CODE", "SCAN_AGENT"]` (both top-level)
-✅ `["PROPOSE.SUBMIT_CODE", "PROPOSE.SUBMIT"]` (both inside PROPOSE)
-❌ `["SCORE", "PROPOSE.SUBMIT"]` (mixes scopes — loader throws)
-❌ `["A.X", "B.Y"]` (different subflow parents — loader throws)
-
-A node cannot be a member of more than one group.
-
-Code paths: `loader.js: validateGroups` (validation),
-`dashboard/src/components/GraphView.tsx` (rendering — nests
-subflow-internal group compounds inside their subflow node).
+`choices` is a form hint, not a contract.

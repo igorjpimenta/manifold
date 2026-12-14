@@ -988,7 +988,7 @@ describe("runFlow — cascade-kind flow: NodeFailure carries errorType to a 2-ar
     assert.equal(bReceived, null, "B's edge call is for lastStep='B', not 'A' — _cascadeError's nodeId guard must exclude it");
   });
 
-  it("errorType is threaded into recordEngineFailure, for operator-retry/dashboard/SUBMIT_SUMMARY consumers (write() itself carries no error content)", async () => {
+  it("errorType is threaded into recordEngineFailure, for operator-retry/SUBMIT_SUMMARY consumers (write() itself carries no error content)", async () => {
     const pipeline = makePipeline({
       kind: "cascade",
       nodes: {

@@ -4,7 +4,6 @@
 # a packaging problem.
 node_modules
 .doppler/
-dist/
 .citmp/
 *.log
 .DS_Store

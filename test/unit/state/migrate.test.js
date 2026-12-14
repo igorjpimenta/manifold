@@ -319,7 +319,6 @@ describe("schema parity — live boot vs drizzle defs", () => {
     const { dbPath: discussDb } = tmpDb("parity-discuss");
     const { dbPath: registryDb } = tmpDb("parity-registry");
     const { dbPath: admissionDb } = tmpDb("parity-admission");
-    const { dbPath: eventsDb } = tmpDb("parity-events");
     const W = "../../../";
 
     async function bootAndWait(dbPath, tables, fn) {
@@ -389,12 +388,7 @@ describe("schema parity — live boot vs drizzle defs", () => {
       createAdmissionQueueStore({ dbPath: admissionDb, logger: silentLogger, getLimit: () => 8 });
     });
 
-    const { createEventBus } = await import(`${W}dashboard/event-log.js`);
-    const bus = createEventBus({ store: { list: async () => [] }, logger: silentLogger, dbPath: eventsDb });
-    await bus.start?.();
-    await bootAndWait(eventsDb, ["flow_events"], async () => {});
-
-    const files = [runsDb, execDb, healthDb, sessionDb, failureDb, discussDb, registryDb, admissionDb, eventsDb];
+    const files = [runsDb, execDb, healthDb, sessionDb, failureDb, discussDb, registryDb, admissionDb];
     const tablesByFile = new Map();
     for (const f of files) tablesByFile.set(f, await liveTables(f));
     const allTables = [...new Set([...tablesByFile.values()].flat())].filter(
@@ -403,7 +397,6 @@ describe("schema parity — live boot vs drizzle defs", () => {
     const expected = new Set(
       defEntries(runtimeSchema).map(([, def]) => getTableConfig(def).name),
     );
-    await bus.stop?.();
     await runStore.close?.().catch(() => {});
 
     const tableFile = (name) => files.find((f) => tablesByFile.get(f).includes(name));

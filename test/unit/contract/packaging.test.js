@@ -44,7 +44,7 @@ test("no static openclaw imports outside plugins/ and test/", () => {
   const files = execFileSync("git", ["ls-files", "-z", "*.js"], { cwd: root, encoding: "utf8" })
     .split("\0")
     .filter(Boolean)
-    .filter((f) => !f.startsWith("test/") && !f.startsWith("dashboard/") && !f.startsWith("plugins/"));
+    .filter((f) => !f.startsWith("test/") && !f.startsWith("plugins/"));
   const STATIC_OPENCLAW_RE = /(?:from\s+["']openclaw\/|import\s*["']openclaw\/)/;
   const offenders = files.filter((f) => STATIC_OPENCLAW_RE.test(readFileSync(path.join(root, f), "utf8"))).sort();
   assert.deepEqual(offenders, [], `static openclaw imports outside plugins/: ${offenders.join(", ")}`);

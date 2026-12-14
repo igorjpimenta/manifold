@@ -6,15 +6,14 @@ import {
   isWireKind,
   isReservedKind,
   assertPayload,
-  isDashboardOnly,
 } from "../../../events/kinds.js";
 
 
 describe("kinds — registry", () => {
-  test("19 wire kinds, frozen, unique", () => {
-    assert.equal(WIRE_KINDS.length, 19);
+  test("18 wire kinds, frozen, unique", () => {
+    assert.equal(WIRE_KINDS.length, 18);
     assert.ok(Object.isFrozen(WIRE_KINDS));
-    assert.equal(new Set(WIRE_KINDS).size, 19);
+    assert.equal(new Set(WIRE_KINDS).size, 18);
   });
 
   test("reserved holds gate.dissolved only", () => {
@@ -98,17 +97,5 @@ describe("kinds — assertPayload", () => {
   test("approval.requested requires id", async () => {
     assert.throws(() => assertPayload("approval.requested", { flowId: "f" }), /id/);
     assert.doesNotThrow(() => assertPayload("approval.requested", { id: "q1" }));
-  });
-});
-
-
-describe("kinds — routing", () => {
-  test("run.created is dashboard-only", () => {
-    assert.equal(isDashboardOnly("run.created"), true);
-    assert.equal(isDashboardOnly("run.updated"), false);
-  });
-
-  test("unknown kind throws in routing", () => {
-    assert.throws(() => isDashboardOnly("nope"), /unknown/);
   });
 });

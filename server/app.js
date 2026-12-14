@@ -1,5 +1,5 @@
 // createManifoldApp() assembles the app outside any harness: stores,
-// executor, pipelines watcher, revival, HTTP routes, dashboard — returned as
+// executor, pipelines watcher, revival, HTTP routes — returned as
 // an ordered service list. Host supplies what only a harness has: logger,
 // runTurn, sessions, getBroadcast, recordSpawn.
 
@@ -18,9 +18,7 @@ import { createPipelineRegistryStore } from "../state/pipeline-registry.js";
 import { checkDb } from "../state/db-health.js";
 import { writeCorruptionAlert } from "../state/db-guard.js";
 import { createGateResolver } from "../gates/gate-resolver.js";
-import { createEventBus } from "../dashboard/event-log.js";
-import { createDashboardServer } from "../dashboard/server.js";
-import { costForAllPipelines } from "../dashboard/cost.js";
+import { costForAllPipelines } from "../state/cost.js";
 import { createPipelinesWatcher } from "../engine/pipelines-watcher.js";
 import { flushAll as flushBatchWriter } from "../state/batch-writer.js";
 import { createDialogServer, DEFAULT_DIALOG_PORT } from "../events/ws-dialog.js";
@@ -48,8 +46,6 @@ import { resolveStorePaths } from "../state/paths.js";
 const STUCK_ADMISSION_RECONCILE_INTERVAL_MS = 5 * 60_000;
 
 export const DEFAULT_OWNER_SESSION_KEY = "agent:main:explicit:manifold-owner";
-export const DEFAULT_DASHBOARD_PORT = 44300;
-export const DEFAULT_DASHBOARD_HOST = "127.0.0.1";
 
 export async function startOrWarn(logger, { label, address, start, stop }) {
   try {
@@ -74,9 +70,6 @@ export function createManifoldApp({ host, config = {} } = {}) {
   if (!pipelinesDir) throw new Error("createManifoldApp: config.pipelinesDir is required");
   const ownerSessionKey = config.ownerSessionKey || DEFAULT_OWNER_SESSION_KEY;
   const discussDefaultAgent = typeof config.discussDefaultAgent === "string" ? config.discussDefaultAgent : null;
-  const dashboardEnabled = config.dashboardEnabled !== false;
-  const dashboardPort = Number.isInteger(config.dashboardPort) ? config.dashboardPort : DEFAULT_DASHBOARD_PORT;
-  const dashboardHost = config.dashboardHost || DEFAULT_DASHBOARD_HOST;
 
   configureGlobalConcurrency({ maxConcurrent: config.globalConcurrency });
 
@@ -120,11 +113,7 @@ export function createManifoldApp({ host, config = {} } = {}) {
     close() { _sessionIndexPromise.then(si => si.close?.()).catch(() => {}); },
   };
 
-  let dashboardBusRef = null;
-  const publishCatalogChanged = createCatalogPublisher({
-    emit: emitCanonical,
-    getDashboardBroadcast: () => (dashboardBusRef ? (e) => dashboardBusRef.broadcast(e) : null),
-  });
+  const publishCatalogChanged = createCatalogPublisher({ emit: emitCanonical });
 
   const executor = createExecutor({
     config: host.config ?? null,
@@ -353,42 +342,6 @@ export function createManifoldApp({ host, config = {} } = {}) {
     _dialogServer = null;
   });
 
-  if (dashboardEnabled) {
-    const dashboardStore = readStore;
-    const dashboardBus = createEventBus({ store: dashboardStore, nodeExecutionsStore, logger });
-    dashboardBusRef = dashboardBus;
-    pipelinesWatcher.onReload((info) => { publishCatalogChanged(info).catch(() => {}); });
-    const dashboardServer = createDashboardServer({
-      writeStore: store,
-      readStore,
-      failureStore,
-      discussStore,
-      nodeExecutionsStore,
-      pipelinesRef,
-      pipelineRegistryStore,
-      ensurePipelinesLoaded,
-      executor,
-      eventBus: dashboardBus,
-      port: dashboardPort,
-      host: dashboardHost,
-      logger,
-      recordItemDecision: gateResolver.recordItemDecision,
-      admissionQueueStore,
-    });
-    service("manifold-dashboard", async () => {
-      dashboardBus.start();
-      await startOrWarn(logger, {
-        label: "manifold dashboard",
-        address: `${dashboardHost}:${dashboardPort}`,
-        start: () => dashboardServer.start(),
-        stop: () => { dashboardBus.stop(); },
-      });
-    }, async () => {
-      dashboardBus.stop();
-      await dashboardServer.stop();
-    });
-  }
-
   let _wsRunEventsListener = null;
   let _gateOpenedListener = null;
   let _gateClosedListener = null;
@@ -455,7 +408,6 @@ export function createManifoldApp({ host, config = {} } = {}) {
     pipelinesRef,
     ensurePipelinesLoaded,
     gateResolver,
-    getDashboardBus: () => dashboardBusRef,
     storePaths,
   };
 }

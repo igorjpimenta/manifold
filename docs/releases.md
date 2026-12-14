@@ -69,9 +69,8 @@ OpenClaw host (the adapter; it spawns `manifold serve` as a child):
 then reload the plugin. The packages are public on npmjs — no registry
 configuration, no token.
 
-The adapter resolves the core from its own dependency; the core package
-carries the dashboard build (`prepare` runs when the core is packed), so
-there is no post-install build step.
+The adapter resolves the core from its own dependency; there is no
+post-install build step.
 
 Downstream consumers: bump the `#<version>` pins in the npm git-deps
 (`workspace/*`, `extensions/*`) and regen their lockfiles — one chore PR

@@ -10,7 +10,6 @@
 // and dual-produces old and new until consumers cut over. No integer version
 // field — an unread version versions nothing; the kind name is the version.
 export const WIRE_KINDS = Object.freeze([
-  "run.created",
   "run.started",
   "run.updated",
   "run.ended",
@@ -38,7 +37,6 @@ export const RESERVED_KINDS = Object.freeze([
 // Minimum required payload fields per kind. Session kinds additionally
 // require a valid `scope` (checked in assertPayload, not expressible here).
 const REQUIRED_FIELDS = {
-  "run.created": ["flowId"],
   "run.started": ["flowId"],
   "run.updated": ["flowId"],
   "run.ended": ["flowId", "status"],
@@ -60,10 +58,6 @@ const REQUIRED_FIELDS = {
 };
 
 export const SESSION_SCOPES = Object.freeze(["node", "discuss"]);
-
-// Dashboard-only kinds (served over the dashboard bus/SSE, never gateway
-// WS) — read by the catalog publisher, nothing else should.
-const DASHBOARD_ONLY = Object.freeze(["run.created"]);
 
 export function isWireKind(kind) {
   return WIRE_KINDS.includes(kind);
@@ -99,9 +93,4 @@ export function assertPayload(kind, payload) {
     throw new Error(`event ${kind} scope=discuss requires turnId`);
   }
   return payload;
-}
-
-export function isDashboardOnly(kind) {
-  if (!isWireKind(kind)) throw new Error(`unknown event kind: ${kind}`);
-  return DASHBOARD_ONLY.includes(kind);
 }

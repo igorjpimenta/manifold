@@ -14,9 +14,8 @@ jobs:
   js:
     name: JS — install and syntax
     runs-on: ubuntu-latest
-    # Full unit suite plus dashboard install/typecheck/build: keep the 20
-    # minute ceiling even on hosted runners so a slow cache-miss run fails
-    # loudly instead of hanging.
+    # Full unit suite: keep the 20 minute ceiling even on hosted runners so a
+    # slow cache-miss run fails loudly instead of hanging.
     timeout-minutes: 20
 
     steps:
@@ -69,14 +68,3 @@ jobs:
       - name: unit tests
         if: '!cancelled()'
         run: npm run test:unit
-
-      - name: Dashboard deps
-        if: '!cancelled()'
-        run: npm ci --no-audit --no-fund --prefix dashboard
-
-      - name: Dashboard typecheck and build
-        if: '!cancelled()'
-        working-directory: dashboard
-        run: |
-          npx tsc -b
-          npx vite build

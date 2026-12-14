@@ -76,9 +76,8 @@ export function registerDiscussHandlers({
     let discuss = null;
     // Attribution wants the most specific node the session is about: for a
     // gate nested in a loop branch, waitJson.nodeId only names the LOOP, so
-    // `${gateNodeId}.${subNodeId}` (the executor's branch-child naming,
-    // mirrored by the dashboard) keeps human-review cost off the coarse
-    // loop-level line.
+    // `${gateNodeId}.${subNodeId}` (the executor's branch-child naming)
+    // keeps human-review cost off the coarse loop-level line.
     let effectiveNodeId = gateNodeId;
     if (topNode?.kind === "human-gate") {
       discuss = topNode.discuss;
